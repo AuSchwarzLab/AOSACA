@@ -30,6 +30,7 @@ private:
 
     // Functions
     bool Camera_Initialization(void);
+    void LoadBackgroundFile(void);
     void RotateImageCCW(unsigned char* in);
     void RotateImageCW(unsigned char* in);
     void FlipImageUD(unsigned char* in);

@@ -995,35 +995,49 @@ CString CCentroid::SaveCentroidTextFile(CString centtextfile)
 
 CStringA CCentroid::SavePmat()
 {
+	FILE* fp = nullptr;
 	CStringA filename;
-	filename = g_AOSACAParams->g_stAppHomePath+_T("utils\\P_mat.txt");
-	FILE *fp;
-	fp = NULL;
-	fopen_s(&fp, filename,"w+");
-	g_AOSACAParams->g_stAppErrBuff = filename;	
-	g_AOSACAParams->ShowError(MB_ICONWARNING);
+	CStringA suffix;
+
+	// filename suffix based on setup type
+	if (g_AOSACAParams->SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0)
+		suffix = "_ex-vivo";
+	else
+		suffix = "_in-vivo";
+
+	// save standard Poke Matrix ---
+	filename = g_AOSACAParams->g_stAppHomePath + "utils\\P_mat" + suffix + ".txt";
+
+	fopen_s(&fp, filename, "w+");
 	if (fp)
 	{
-		MD_write(fp, &m_dPmat, m_nTotalCentroids<<1, (g_AOSACAParams->NUMACTS));
+		MD_write(fp, &m_dPmat, m_nTotalCentroids << 1, g_AOSACAParams->NUMACTS);
 		fclose(fp);
 	}
 	else
-		AfxMessageBox(_T("Can not open Pmat file to write, check folder permissions") ,MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+	{
+		CString msg;
+		msg.Format(_T("Cannot open %S for writing. Check folder permissions!"), filename.GetString());
+		AfxMessageBox(msg, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+	}
 
-	//save Poke matrix expressed as Zernike coefficients  10/20/2015
-	filename = g_AOSACAParams->g_stAppHomePath+_T("utils\\P_mat_Zernike.txt");
-	fopen_s(&fp, filename,"w+");
+	// save zernike Poke Matrix
+	filename = g_AOSACAParams->g_stAppHomePath + "utils\\P_mat_Zernike" + suffix + ".txt";
+
+	fopen_s(&fp, filename, "w+");
 	if (fp)
 	{
-		MD_write(fp, &m_dPmat_Zernike, MAX_TERM_NUMBER, (g_AOSACAParams->NUMACTS));
+		MD_write(fp, &m_dPmat_Zernike, MAX_TERM_NUMBER, g_AOSACAParams->NUMACTS);
 		fclose(fp);
 	}
 	else
-		AfxMessageBox(_T("Can not open Pmat file to write, check folder permissions") ,MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
-    ////
+	{
+		CString msg;
+		msg.Format(_T("Cannot open %S for writing. Check folder permissions."), filename.GetString());
+		AfxMessageBox(msg, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+	}
 
-	return filename;
-
+	return filename;  // last saved filename (Zernike)
 }
 
 void CCentroid::set_Pmat(double *src)

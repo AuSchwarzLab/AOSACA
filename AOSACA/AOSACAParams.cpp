@@ -24,6 +24,6 @@ int AOSACAParams::ShowError(int msgtype)
     // allocate and prepare data for main-thread handling
     SHOWERRORDATA* pData = new SHOWERRORDATA{ msgtype, &g_stAppErrBuff };
 
-    ::PostMessage(ghDlg, WM_APP_SHOW_ERROR_MESSAGE, 0, reinterpret_cast<LPARAM>(pData));
-    return IDOK;
+    LRESULT result = ::SendMessage(ghDlg, WM_APP_SHOW_ERROR_MESSAGE, 0, reinterpret_cast<LPARAM>(pData));
+    return (int)result;
 }

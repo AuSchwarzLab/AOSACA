@@ -199,6 +199,10 @@ BOOL CAOSACADlg::OnInitDialog()
 	SetWindowPos(NULL, 0, 0, MAIN_WINDOW_WIDTH, MAIN_WINDOW_HEIGHT,
 		SWP_NOZORDER | SWP_NOMOVE | SWP_FRAMECHANGED);
 	MoveWindow(X0, Y0, MAIN_WINDOW_WIDTH, MAIN_WINDOW_HEIGHT, false);
+
+	CString windowName;
+	windowName.Format(_T("AOSACA %s"), g_AOSACAParams->SETUP_TYPE);
+	SetWindowText(windowName);
 	
 	// Creating the Camera object
 	g_camera = new CCamera_IDS(this);
@@ -403,7 +407,7 @@ LRESULT CAOSACADlg::OnShowErrorMessage(WPARAM wParam, LPARAM lParam)
 		break;
 	}
 
-	int result = ::MessageBox(nullptr, *(pData->pMsg), title, flags);
+	int result = ::MessageBox(m_hWnd, msg, title, flags);
 
 	return result;
 }
@@ -468,7 +472,7 @@ void CAOSACADlg::OnClose()
 	if(g_AOSACAParams->g_bNewPmat)
 	{
 		g_AOSACAParams->g_stAppErrBuff.Empty();
-		g_AOSACAParams->g_stAppErrBuff = _T("Do you want to save newly generated Poke Matrix??"); 
+		g_AOSACAParams->g_stAppErrBuff = "Do you want to save newly generated Poke Matrix??"; 
 		if (g_AOSACAParams->ShowError(MB_ICONQUESTION) == IDYES)
 		{
 			g_centroids->SavePmat();

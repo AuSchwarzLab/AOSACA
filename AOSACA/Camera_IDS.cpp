@@ -326,14 +326,54 @@ bool CCamera_IDS::Camera_Initialization()
 	}
 
 	//Load background image into buffer if available
-	CStringA filename = "utils\\background.bimg";
-	ifstream bkgndFile;
-	bkgndFile.open(filename, ios::in | ios::binary);
-	if (!bkgndFile.read((char*)m_pBkgndBuff, m_nFrameSizeInBytes))
-		ZeroMemory(m_pBkgndBuff, m_nFrameSizeInBytes);
-	bkgndFile.close();
+	LoadBackgroundFile();
 	
 	return true;
+}
+
+void CCamera_IDS::LoadBackgroundFile(void)
+{
+	CStringA filename;
+	if (g_AOSACAParams->SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0)
+		filename = "utils\\background_ex-vivo.tif";
+	else
+		filename = "utils\\background_in-vivo.tif";
+	FIBITMAP* dib = FreeImage_Load(FIF_TIFF, filename, TIFF_DEFAULT);
+	if (dib)
+	{
+		// Ensure 8-bit grayscale
+		FIBITMAP* dib8 = FreeImage_ConvertTo8Bits(dib);
+		FreeImage_Unload(dib);
+		if (dib8)
+		{
+			BYTE* bits = FreeImage_GetBits(dib8);
+			int pitch = FreeImage_GetPitch(dib8);
+			int width = FreeImage_GetWidth(dib8);
+			int height = FreeImage_GetHeight(dib8);
+
+			if (width == g_AOSACAParams->IMAGE_WIDTH_PIX && height == g_AOSACAParams->IMAGE_HEIGHT_PIX)
+			{
+				// Copy row-by-row because TIFF pitch may differ
+				for (int y = 0; y < height; y++)
+				{
+					memcpy(m_pBkgndBuff + y * width, bits + y * pitch, width);
+				}
+			}
+			else
+			{
+				ZeroMemory(m_pBkgndBuff, m_nFrameSizeInBytes);
+			}
+			FreeImage_Unload(dib8);
+		}
+		else
+		{
+			ZeroMemory(m_pBkgndBuff, m_nFrameSizeInBytes);
+		}
+	}
+	else
+	{
+		ZeroMemory(m_pBkgndBuff, m_nFrameSizeInBytes);
+	}
 }
 
 
@@ -383,7 +423,6 @@ bool CCamera_IDS::UpdateCameraGain(void)
 }
 
 void CCamera_IDS::SubtractBackground(void)
-// TODO: adapt for IDS
 {
 	long  i;
 	BYTE* buf_f_ptr;
@@ -473,6 +512,10 @@ DWORD WINAPI CCamera_IDS::CamThread(LPVOID pParam)
 				memcpy(g_AOSACAParams->g_pImgBuffPrc, pImagePixels, parent->m_nFrameSizeInBytes);			*/
 
 			parent->CatchFrame();
+			if (g_AOSACAParams->g_bSubstractBkGnd)
+			{
+				parent->SubtractBackground();
+			}
 			//Send window update signal to WFS Image dialog	
 			parent->m_pParent->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WFSIMG_WINDOW);
 			//Get current CPU clock time
@@ -504,12 +547,11 @@ DWORD WINAPI CCamera_IDS::CamThread(LPVOID pParam)
 		case WAIT_OBJECT_0 + 2:
 			//	m_Logfile<<LPCTSTR(g_AOSACAParams->GetTimeStamp())<<"ESnapT\n";
 			g_AOSACAParams->g_frame_mode = SNAPSHOT;
-			/*	error = parent->m_FCcam.FireSoftwareTrigger();
-				error = parent->m_FCcam.RetrieveBuffer( rawImage );
-				pImagePixels = rawImage->GetData();
-				memcpy(g_AOSACAParams->g_pImgBuffPrc, pImagePixels, parent->m_nFrameSizeInBytes);*/
 			parent->CatchFrame();
-			g_AOSACAParams->g_bSubstractBkGnd ? parent->SubtractBackground() : 0;
+			if (g_AOSACAParams->g_bSubstractBkGnd)
+			{
+				parent->SubtractBackground();
+			}
 			SetEvent(g_AOSACAParams->g_ehCamNewFrame);
 			//	m_Logfile<<LPCTSTR(g_AOSACAParams->GetTimeStamp())<<"DSnapT\n";
 			break;
@@ -526,32 +568,42 @@ BOOL CCamera_IDS::SaveImage(CStringA filename, bool bkgnd)
 {
 	BOOL result = FALSE;
 	g_AOSACAParams->g_frame_mode = WAIT;
-	if (bkgnd)
-		memcpy(m_pBkgndBuff, g_AOSACAParams->g_pImgBuffPrc, g_AOSACAParams->IMAGE_WIDTH_PIX * g_AOSACAParams->IMAGE_HEIGHT_PIX * sizeof(BYTE));
-
-	/*FlyCapture2::Image saveImage(g_AOSACAParams->IMAGE_HEIGHT_PIX,
-										g_AOSACAParams->IMAGE_WIDTH_PIX,
-										g_AOSACAParams->IMAGE_WIDTH_PIX,
-										g_AOSACAParams->g_pImgBuffPrc,
-										g_AOSACAParams->IMAGE_WIDTH_PIX*g_AOSACAParams->IMAGE_HEIGHT_PIX,
-										PIXEL_FORMAT_MONO8, FlyCapture2::NONE);*/
-										// now, we can create a FIBITMAP
-	FIBITMAP* dib;
-	dib = FreeImage_ConvertFromRawBits(g_AOSACAParams->g_pImgBuffPrc, g_AOSACAParams->IMAGE_WIDTH_PIX, g_AOSACAParams->IMAGE_HEIGHT_PIX, g_AOSACAParams->IMAGE_WIDTH_PIX, 8, 0, 0, 0, true);
-
-	result = FreeImage_Save(FIF_TIFF, dib, filename, TIFF_NONE);
-	// unload the FIBITMAP 
-	FreeImage_Unload(dib);
 
 	if (bkgnd)
 	{
-		memcpy(m_pBkgndBuff, g_AOSACAParams->g_pImgBuffPrc, g_AOSACAParams->IMAGE_WIDTH_PIX * g_AOSACAParams->IMAGE_HEIGHT_PIX * sizeof(BYTE));
-		CStringA filename = "utils\\background.bimg";
-		ofstream bkgndFile;
-		bkgndFile.open(filename, ios::out | ios::binary);
-		bkgndFile.write((const char*)m_pBkgndBuff, g_AOSACAParams->IMAGE_WIDTH_PIX * g_AOSACAParams->IMAGE_HEIGHT_PIX);
-		bkgndFile.close();
-		result = true;
+		memcpy(m_pBkgndBuff,
+			g_AOSACAParams->g_pImgBuffPrc,
+			g_AOSACAParams->IMAGE_WIDTH_PIX * g_AOSACAParams->IMAGE_HEIGHT_PIX);
+
+		CStringA bgFilename;
+
+		if (g_AOSACAParams->SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0)
+			bgFilename = "utils\\background_ex-vivo.tif";
+		else
+			bgFilename = "utils\\background_in-vivo.tif";
+
+		FIBITMAP* bgdib = FreeImage_ConvertFromRawBits(
+			m_pBkgndBuff,
+			g_AOSACAParams->IMAGE_WIDTH_PIX,
+			g_AOSACAParams->IMAGE_HEIGHT_PIX,
+			g_AOSACAParams->IMAGE_WIDTH_PIX,
+			8, 0, 0, 0, true);
+
+		FreeImage_Save(FIF_TIFF, bgdib, bgFilename, TIFF_NONE);
+		FreeImage_Unload(bgdib);
+
+		result = TRUE;
 	}
+
+	FIBITMAP* dib = FreeImage_ConvertFromRawBits(
+		g_AOSACAParams->g_pImgBuffPrc,
+		g_AOSACAParams->IMAGE_WIDTH_PIX,
+		g_AOSACAParams->IMAGE_HEIGHT_PIX,
+		g_AOSACAParams->IMAGE_WIDTH_PIX,
+		8, 0, 0, 0, true);
+
+	result = FreeImage_Save(FIF_TIFF, dib, filename, TIFF_NONE);
+	FreeImage_Unload(dib);
+
 	return result;
 }

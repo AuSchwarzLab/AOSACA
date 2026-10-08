@@ -93,7 +93,6 @@ public:
 	double	*m_dErrV;
 	double	*m_dPhiV;
 	double	*m_dReconM;
-//	double	*m_dZ4DefocusV;
 	double	*m_dZM;
 	double	*m_dZAbber;
 	bool	m_bDisableZernike[MAX_TERM_NUMBER + 1];	// true = mode is DISABLED in closed loop
