@@ -2,6 +2,10 @@
 AOSACA/utils/PMats/
 AOSACA/background*.*
 AOSACA/AOSACA.ini
+*.tif
+AOSACA/utils/BAX404*.txt
+wfs_mask.txt
+poke_matrix_slopes/
 *.dll
 *.lib
 *.chm

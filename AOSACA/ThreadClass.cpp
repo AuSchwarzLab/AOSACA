@@ -242,7 +242,7 @@ UINT Run_DMAOLoop(LPVOID pParam)
 						parent->m_pProgressDlg->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_PGB_WINDOW);
 					g_AOSACAParams->g_bNewPmat = true;
 					g_AOSACAParams->g_bPokeMatGeneration = false;
-					PlaySound(_T("utils\\Balloon.wav"),NULL,SND_FILENAME);
+					PlaySound(g_AOSACAParams->UtilsPath(_T("Balloon.wav")), NULL, SND_FILENAME);
 					if (parent->m_pProgressDlg && ::IsWindow(parent->m_pProgressDlg->GetSafeHwnd()))
 						parent->m_pProgressDlg->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_PGBD_WINDOW);
 				}

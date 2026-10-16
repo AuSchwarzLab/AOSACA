@@ -469,16 +469,8 @@ void CAOSACADlg::OnClose()
 	// TODO: Add your message handler code here and/or call default
 
 	
-	if(g_AOSACAParams->g_bNewPmat)
-	{
-		g_AOSACAParams->g_stAppErrBuff.Empty();
-		g_AOSACAParams->g_stAppErrBuff = "Do you want to save newly generated Poke Matrix??"; 
-		if (g_AOSACAParams->ShowError(MB_ICONQUESTION) == IDYES)
-		{
-			g_centroids->SavePmat();
-		}
-	}
-	
+	g_centroids->AskSaveNewPmat();
+
 	if(g_dmaothread) 
 	{
 		if (g_AOSACAParams->g_bPokeMatGeneration || g_AOSACAParams->g_bCloseLoopThread)
@@ -554,6 +546,9 @@ void CAOSACADlg::lBtnUp_ImageDlg(CDPoint point)
 		switch(m_eMouse_mode)
 		{
 		case MOUSE_SELECT_CENTER:
+			// a new center reloads the poke matrix from file, so an unsaved new one would be lost
+			g_centroids->AskSaveNewPmat();
+			g_AOSACAParams->g_bNewPmat = false;
 			//center is selected and boxes are drawn after the mouse button is released
 			g_optcalc->set_ZReconReady(false);
 			pt = g_AOSACAParams->PUPIL_CENTER;
@@ -832,6 +827,8 @@ void CAOSACADlg::OnEditAosacaparameters()
 				// recreate both Centroid and Optcalc objects
 				if (g_optcalc != NULL)
 				{
+					g_centroids->AskSaveNewPmat();
+					g_AOSACAParams->g_bNewPmat = false;
 					delete g_optcalc;
 					delete g_centroids;
 				}

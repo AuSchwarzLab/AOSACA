@@ -1801,7 +1801,7 @@ bool COptCalc::Load_PhiReconM()
 	m_bPhiReconReady=false;
 	short CentCount=g_centroids->get_TotalCentCount();
 	FILE *fp;
-	fopen_s(&fp, "utils\\S2PhiReconM.txt","r");
+	_tfopen_s(&fp, g_AOSACAParams->UtilsPath(_T("S2PhiReconM.txt")), _T("r"));
 	if(fp)
 	{	
 		MD_read(&m_dPhiReconM, CentCount, (CentCount<<1), fp);

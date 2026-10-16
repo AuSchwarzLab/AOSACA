@@ -82,7 +82,8 @@ public:
 	
 	// Centroid adjustment functions
 	short	Add_Delete_Centroid(double x, double y); 
-	CStringA SavePmat();
+	bool	SavePmat();
+	void	AskSaveNewPmat();
 	void	set_Pmat(double*);
 	void	set_ModestoZero(short nummodes);
 	void	CalcSlopes(double*,bool);

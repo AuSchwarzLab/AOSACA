@@ -8,6 +8,7 @@
 
 extern AOSACAParams		*g_AOSACAParams;
 extern CControlPanelDlg	*g_controlpanel;
+extern CCentroid		*g_centroids;
 
 // CProgressDlg dialog
 
@@ -70,6 +71,7 @@ afx_msg LRESULT CProgressDlg::OnUpdateWindow(WPARAM wParam, LPARAM lParam)
 		break;
 	case UPDATE_PGBD_WINDOW:
 		SetDlgItemText(IDCANCEL, _T("Done"));
+		g_centroids->AskSaveNewPmat();
 		break;
 	case UPDATE_PGBC_WINDOW:
 		SetDlgItemText(IDCANCEL, _T("Cancelled"));

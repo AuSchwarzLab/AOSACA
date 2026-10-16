@@ -151,21 +151,29 @@ public:
 public:
 	AOSACAParams()
 	{
-		//Get application root path
-		CString g_stAppParamsFile, strCurrentDir;
-		TCHAR	szAppPath[80];	
-		::GetModuleFileName(0, szAppPath, sizeof(szAppPath) - 1);	
-		// Extract directory
+		// Get application root path: the folder holding AOSACA.ini and utils\.
+		// Search upwards from the exe folder, so the result does not depend on the
+		// working directory (VS debugger vs. starting x64\Release\AOSACA.exe directly)
+		CString strCurrentDir;
+		TCHAR	szAppPath[MAX_PATH];
+		::GetModuleFileName(0, szAppPath, MAX_PATH);
 		strCurrentDir = szAppPath;
 		strCurrentDir = strCurrentDir.Left(strCurrentDir.ReverseFind('\\'));
-		g_stAppParamsFile = strCurrentDir.Right(strCurrentDir.Find('\\'));	
-		if (g_stAppParamsFile.Find(_T("ug")) >= 0 || g_stAppParamsFile.Find(_T("se")) >= 0)
+		g_stAppHomePath = strCurrentDir + _T("\\");
+		for (int level = 0; level < 4 && strCurrentDir.ReverseFind('\\') > 0; level++)
+		{
+			if (::GetFileAttributes(strCurrentDir + _T("\\AOSACA.ini")) != INVALID_FILE_ATTRIBUTES)
+			{
+				g_stAppHomePath = strCurrentDir + _T("\\");
+				break;
+			}
+			if (::GetFileAttributes(strCurrentDir + _T("\\AOSACA\\AOSACA.ini")) != INVALID_FILE_ATTRIBUTES)
+			{
+				g_stAppHomePath = strCurrentDir + _T("\\AOSACA\\");
+				break;
+			}
 			strCurrentDir = strCurrentDir.Left(strCurrentDir.ReverseFind('\\'));
-		g_stAppParamsFile = strCurrentDir.Right(strCurrentDir.Find('\\'));
-		if (g_stAppParamsFile.Find(_T("64")) >= 0)
-			strCurrentDir = strCurrentDir.Left(strCurrentDir.ReverseFind('\\'));
-		g_stAppHomePath = strCurrentDir;
-		g_stAppHomePath += "\\AOSACA\\";
+		}
 		DM_SERIAL_NO.Empty();
 		// Load the system & user parameters from the ini file
 		LoadConfigFile();
@@ -585,6 +593,18 @@ public:
 			g_stAppErrBuff.Format(_T("Bias file %s contained %u entries, expected %d."), filename, i, NUMACTS);
 			ShowError(MB_ICONWARNING);
 		}
+	}
+
+	// Absolute path of a file in the utils folder
+	CString UtilsPath(LPCTSTR filename)
+	{
+		return g_stAppHomePath + _T("utils\\") + filename;
+	}
+
+	// "_ex-vivo" or "_in-vivo", appended to setup specific file names
+	CString SetupSuffix()
+	{
+		return (SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0) ? _T("_ex-vivo") : _T("_in-vivo");
 	}
 
 	CString GetTimeStamp()

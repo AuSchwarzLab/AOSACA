@@ -14,6 +14,10 @@ static char THIS_FILE[]=__FILE__;
 #include "VecALL.h"
 #include "MatALL.h"
 
+#include <fstream>
+#include <sstream>
+#include <string>
+
 extern AOSACAParams	*g_AOSACAParams;
 //**********************************************************************************************************
 // sub-class CMasterCentroid
@@ -247,57 +251,81 @@ void CCentroid::Initialize_Matrices()
 ////////////	
 }
 
+// Counts non-empty rows and the values in the first row of a matrix text file.
+// Returns false if the file can not be opened.
+static bool GetMatrixFileSize(const CString& filename, int& rows, int& cols)
+{
+	rows = cols = 0;
+	std::ifstream infile((LPCTSTR)filename);
+	if (!infile.is_open())
+		return false;
+	std::string line;
+	while (std::getline(infile, line))
+	{
+		std::istringstream iss(line);
+		double value;
+		int n = 0;
+		while (iss >> value)
+			n++;
+		if (n == 0)
+			continue;
+		if (rows == 0)
+			cols = n;
+		rows++;
+	}
+	return true;
+}
+
+// Checks that a poke matrix file exists and matches the expected size, shows an error otherwise
+static bool CheckPmatFile(const CString& filename, int expRows, int expCols)
+{
+	int rows, cols;
+	g_AOSACAParams->g_stAppErrBuff.Empty();
+	if (!GetMatrixFileSize(filename, rows, cols))
+		g_AOSACAParams->g_stAppErrBuff.Format(_T("Failed to open %s"), (LPCTSTR)filename);
+	else if (rows != expRows || cols != expCols)
+		g_AOSACAParams->g_stAppErrBuff.Format(_T("Poke matrix %s has %d x %d entries, expected %d x %d.\n\n")
+			_T("The number of lenslets changed since it was recorded (pupil center / pupil size). Generate a new poke matrix."),
+			(LPCTSTR)filename, rows, cols, expRows, expCols);
+	else
+		return true;
+	g_AOSACAParams->ShowError(MB_ICONERROR);
+	return false;
+}
+
 bool CCentroid::Load_Pmat()
 {
 	m_bPMatReady = false;
 	m_bRecon = false;
+	m_bPmat_Zernike_ready = false;
 	FILE* fp = nullptr;
-	CStringA filename;
-
-	// OutputDebugStringA(("Selected setup type " + std::to_string(g_AOSACAParams->SETUP_TYPE));
-
+	CString filename;
 
 	// --- Load Zernike Poke Matrix ---
-	if (g_AOSACAParams->SETUP_TYPE == "ex-vivo")
-		filename = "utils\\P_mat_Zernike_ex-vivo.txt";
-	else
-		filename = "utils\\P_mat_Zernike_in-vivo.txt";
-
-	fopen_s(&fp, filename, "r");
-	if (fp)
+	filename = g_AOSACAParams->UtilsPath(_T("P_mat_Zernike") + g_AOSACAParams->SetupSuffix() + _T(".txt"));
+	if (CheckPmatFile(filename, MAX_TERM_NUMBER, g_AOSACAParams->NUMACTS))
 	{
-		MD_read(&m_dPmat_Zernike, MAX_TERM_NUMBER, g_AOSACAParams->NUMACTS, fp);
-		fclose(fp);
-		m_bPmat_Zernike_ready = true;
-		// Optionally generate Zernike reconstructor here if required:
-		// Generate_Reconstructor_Zernike();
-	}
-	else
-	{
-		g_AOSACAParams->g_stAppErrBuff.Empty();
-		g_AOSACAParams->g_stAppErrBuff = _T("Failed to open %S"), filename.GetString();
-		g_AOSACAParams->ShowError(MB_ICONERROR);
+		_tfopen_s(&fp, filename, _T("r"));
+		if (fp)
+		{
+			MD_read(&m_dPmat_Zernike, MAX_TERM_NUMBER, g_AOSACAParams->NUMACTS, fp);
+			fclose(fp);
+			m_bPmat_Zernike_ready = true;
+		}
 	}
 
 	// --- Load Standard Poke Matrix ---
-	if (g_AOSACAParams->SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0)
-		filename = "utils\\P_mat_ex-vivo.txt";
-	else
-		filename = "utils\\P_mat_in-vivo.txt";
-
-	fopen_s(&fp, filename, "r");
-	if (fp)
+	filename = g_AOSACAParams->UtilsPath(_T("P_mat") + g_AOSACAParams->SetupSuffix() + _T(".txt"));
+	if (CheckPmatFile(filename, m_nTotalCentroids << 1, g_AOSACAParams->NUMACTS))
 	{
-		MD_read(&m_dPmat, m_nTotalCentroids << 1, g_AOSACAParams->NUMACTS, fp);
-		fclose(fp);
-		Generate_PTPmat();
-		m_bPMatReady = true;
-	}
-	else
-	{
-		g_AOSACAParams->g_stAppErrBuff.Empty();
-		g_AOSACAParams->g_stAppErrBuff = _T("Failed to open %S"), filename.GetString();
-		g_AOSACAParams->ShowError(MB_ICONERROR);
+		_tfopen_s(&fp, filename, _T("r"));
+		if (fp)
+		{
+			MD_read(&m_dPmat, m_nTotalCentroids << 1, g_AOSACAParams->NUMACTS, fp);
+			fclose(fp);
+			Generate_PTPmat();
+			m_bPMatReady = true;
+		}
 	}
 
 	return m_bPMatReady;
@@ -993,22 +1021,15 @@ CString CCentroid::SaveCentroidTextFile(CString centtextfile)
 
 }//**********************************************************************************************************
 
-CStringA CCentroid::SavePmat()
+bool CCentroid::SavePmat()
 {
 	FILE* fp = nullptr;
-	CStringA filename;
-	CStringA suffix;
+	CString filename;
+	bool status = true;
 
-	// filename suffix based on setup type
-	if (g_AOSACAParams->SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0)
-		suffix = "_ex-vivo";
-	else
-		suffix = "_in-vivo";
-
-	// save standard Poke Matrix ---
-	filename = g_AOSACAParams->g_stAppHomePath + "utils\\P_mat" + suffix + ".txt";
-
-	fopen_s(&fp, filename, "w+");
+	// save standard Poke Matrix
+	filename = g_AOSACAParams->UtilsPath(_T("P_mat") + g_AOSACAParams->SetupSuffix() + _T(".txt"));
+	_tfopen_s(&fp, filename, _T("w"));
 	if (fp)
 	{
 		MD_write(fp, &m_dPmat, m_nTotalCentroids << 1, g_AOSACAParams->NUMACTS);
@@ -1017,14 +1038,14 @@ CStringA CCentroid::SavePmat()
 	else
 	{
 		CString msg;
-		msg.Format(_T("Cannot open %S for writing. Check folder permissions!"), filename.GetString());
+		msg.Format(_T("Cannot open %s for writing. Check folder permissions!"), (LPCTSTR)filename);
 		AfxMessageBox(msg, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+		status = false;
 	}
 
 	// save zernike Poke Matrix
-	filename = g_AOSACAParams->g_stAppHomePath + "utils\\P_mat_Zernike" + suffix + ".txt";
-
-	fopen_s(&fp, filename, "w+");
+	filename = g_AOSACAParams->UtilsPath(_T("P_mat_Zernike") + g_AOSACAParams->SetupSuffix() + _T(".txt"));
+	_tfopen_s(&fp, filename, _T("w"));
 	if (fp)
 	{
 		MD_write(fp, &m_dPmat_Zernike, MAX_TERM_NUMBER, g_AOSACAParams->NUMACTS);
@@ -1033,11 +1054,26 @@ CStringA CCentroid::SavePmat()
 	else
 	{
 		CString msg;
-		msg.Format(_T("Cannot open %S for writing. Check folder permissions."), filename.GetString());
+		msg.Format(_T("Cannot open %s for writing. Check folder permissions!"), (LPCTSTR)filename);
 		AfxMessageBox(msg, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+		status = false;
 	}
 
-	return filename;  // last saved filename (Zernike)
+	if (status)
+		g_AOSACAParams->g_bNewPmat = false;
+	return status;
+}
+
+// Asks the user whether to save a newly generated, not yet saved poke matrix.
+// If not saved, g_bNewPmat stays set and the user is asked again when closing.
+void CCentroid::AskSaveNewPmat()
+{
+	if (!g_AOSACAParams->g_bNewPmat)
+		return;
+	g_AOSACAParams->g_stAppErrBuff.Format(_T("Save newly generated poke matrix?\n\nThis overwrites\n%s"),
+		(LPCTSTR)g_AOSACAParams->UtilsPath(_T("P_mat") + g_AOSACAParams->SetupSuffix() + _T(".txt")));
+	if (g_AOSACAParams->ShowError(MB_ICONQUESTION) == IDYES)
+		SavePmat();
 }
 
 void CCentroid::set_Pmat(double *src)
@@ -1385,6 +1421,7 @@ void CCentroid::set_Pmat_Zernike(double *src)
 {
 	memset(m_dPmat_Zernike, 0, MAX_TERM_NUMBER*(g_AOSACAParams->NUMACTS)*sizeof(double));
 	MD_transpose(&m_dPmat_Zernike, &src, MAX_TERM_NUMBER, (g_AOSACAParams->NUMACTS));
+	m_bPmat_Zernike_ready = true;
 }
 
 void CCentroid::Generate_Reconstructor_Zernike()

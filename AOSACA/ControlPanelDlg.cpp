@@ -469,7 +469,7 @@ void CControlPanelDlg::OnBnClickedControlCamSavebkgnd()
 	case SNAP:
 		break;
 	}
-	CStringA filename = "\\utils\\background.tif";
+	CStringA filename(g_AOSACAParams->UtilsPath(_T("background") + g_AOSACAParams->SetupSuffix() + _T(".tif")));
 	if (g_camera->SaveImage(filename, true))
 	{		
 		g_AOSACAParams->g_stAppErrBuff.Empty();

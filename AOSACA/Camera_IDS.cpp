@@ -333,11 +333,7 @@ bool CCamera_IDS::Camera_Initialization()
 
 void CCamera_IDS::LoadBackgroundFile(void)
 {
-	CStringA filename;
-	if (g_AOSACAParams->SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0)
-		filename = "utils\\background_ex-vivo.tif";
-	else
-		filename = "utils\\background_in-vivo.tif";
+	CStringA filename(g_AOSACAParams->UtilsPath(_T("background") + g_AOSACAParams->SetupSuffix() + _T(".tif")));
 	FIBITMAP* dib = FreeImage_Load(FIF_TIFF, filename, TIFF_DEFAULT);
 	if (dib)
 	{
@@ -564,6 +560,8 @@ DWORD WINAPI CCamera_IDS::CamThread(LPVOID pParam)
 	return 0;
 }
 
+// Saves the current frame to filename. With bkgnd = true the frame also becomes
+// the background used for subtraction (filename is then the setup's background file).
 BOOL CCamera_IDS::SaveImage(CStringA filename, bool bkgnd)
 {
 	BOOL result = FALSE;
@@ -574,25 +572,6 @@ BOOL CCamera_IDS::SaveImage(CStringA filename, bool bkgnd)
 		memcpy(m_pBkgndBuff,
 			g_AOSACAParams->g_pImgBuffPrc,
 			g_AOSACAParams->IMAGE_WIDTH_PIX * g_AOSACAParams->IMAGE_HEIGHT_PIX);
-
-		CStringA bgFilename;
-
-		if (g_AOSACAParams->SETUP_TYPE.CompareNoCase(_T("ex-vivo")) == 0)
-			bgFilename = "utils\\background_ex-vivo.tif";
-		else
-			bgFilename = "utils\\background_in-vivo.tif";
-
-		FIBITMAP* bgdib = FreeImage_ConvertFromRawBits(
-			m_pBkgndBuff,
-			g_AOSACAParams->IMAGE_WIDTH_PIX,
-			g_AOSACAParams->IMAGE_HEIGHT_PIX,
-			g_AOSACAParams->IMAGE_WIDTH_PIX,
-			8, 0, 0, 0, true);
-
-		FreeImage_Save(FIF_TIFF, bgdib, bgFilename, TIFF_NONE);
-		FreeImage_Unload(bgdib);
-
-		result = TRUE;
 	}
 
 	FIBITMAP* dib = FreeImage_ConvertFromRawBits(
