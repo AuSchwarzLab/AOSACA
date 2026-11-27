@@ -30,6 +30,22 @@ CWFSImageDlg::CWFSImageDlg(CWnd* pParent /*=NULL*/)
 	hbm = NULL;
 	m_bDrawSearchBoxes = false;
 	m_bDrawCentroids = false;
+	m_bUseLoopFrame = false;
+	m_bLoopDrawCentroids = false;
+	m_sLoopGeoInd = -1;
+}
+
+void CWFSImageDlg::SetLoopFrame(const BYTE *img, bool drawCentroids)
+{
+	memcpy(m_ubData, img, DIBSecWidth * DIBSecHeight);
+	short n = g_centroids->get_TotalCentCount();
+	const double *cent = g_centroids->get_Centroids(m_sLoopGeoInd);
+	const bool *found = g_centroids->get_CentFound();
+	const bool *use = g_centroids->get_UseCentroids();
+	m_vLoopCentroids.assign(cent, cent + 2 * n);
+	m_vLoopFound.assign(found, found + n);
+	m_vLoopUse.assign(use, use + n);
+	m_bLoopDrawCentroids = drawCentroids;
 }
 
 CWFSImageDlg::~CWFSImageDlg()
@@ -146,25 +162,21 @@ void CWFSImageDlg::OnPaint()
 	if (m_BUpdate)
 	{
 		BYTE *pCurRowPixel = (BYTE *)(pDIBSectionBits);
-		if (g_AOSACAParams->g_last_click == LIVE || g_AOSACAParams->g_last_click == SNAP)
-		{
-			memcpy(pCurRowPixel, g_AOSACAParams->g_pImgBuffPrc, DIBSecWidth * DIBSecHeight);
-		}
+		// Select correct image buffer
+		BYTE* pImg;
+		if (m_bUseLoopFrame)
+			pImg = m_ubData;
+		else if (g_AOSACAParams->g_last_click == LIVE || g_AOSACAParams->g_last_click == SNAP)
+			pImg = g_AOSACAParams->g_pImgBuffPrc;
 		else
-		{
-			memcpy(pCurRowPixel, g_AOSACAParams->g_pLocalImgBuff, DIBSecWidth * DIBSecHeight);
-		}
-	
+			pImg = g_AOSACAParams->g_pLocalImgBuff;
+		memcpy(pCurRowPixel, pImg, DIBSecWidth * DIBSecHeight);
+
 		imagedisp->DrawImage(offscreenBitmap, 0, 0, DIBSecWidth, DIBSecHeight);
 
 		// draw histogram (masked to pupil)
 		const int HIST_SIZE = 256;
 		int histogram[HIST_SIZE] = { 0 };
-
-		// Select correct image buffer
-		BYTE* pImg = (g_AOSACAParams->g_last_click == LIVE || g_AOSACAParams->g_last_click == SNAP)
-			? g_AOSACAParams->g_pImgBuffPrc
-			: g_AOSACAParams->g_pLocalImgBuff;
 
 		const int W = DIBSecWidth;
 		const int H = DIBSecHeight;
@@ -319,15 +331,29 @@ void CWFSImageDlg::OnPaint()
 		//draw centroids
 		if (m_bDrawCentroids)
 		{
-			double* dCentroids;
-			bool*	bCentFound;
-			bool*	bUseCentroid;
+			std::vector<double> dCentroids;
+			std::vector<unsigned char> bCentFound, bUseCentroid;
 			short	sTotalCentroids;
 			short	sGeoCentind;
-			sTotalCentroids = g_centroids->get_TotalCentCount();
-			dCentroids = g_centroids->get_Centroids(sGeoCentind);
-			bCentFound = g_centroids->get_CentFound();
-			bUseCentroid = g_centroids->get_UseCentroids();
+			if (m_bUseLoopFrame)
+			{
+				// copies made by the AO thread together with the frame
+				dCentroids = m_vLoopCentroids;
+				bCentFound = m_vLoopFound;
+				bUseCentroid = m_vLoopUse;
+				sGeoCentind = m_sLoopGeoInd;
+				sTotalCentroids = (short)bCentFound.size();
+			}
+			else
+			{
+				sTotalCentroids = g_centroids->get_TotalCentCount();
+				const double *cent = g_centroids->get_Centroids(sGeoCentind);
+				const bool *found = g_centroids->get_CentFound();
+				const bool *use = g_centroids->get_UseCentroids();
+				dCentroids.assign(cent, cent + 2 * sTotalCentroids);
+				bCentFound.assign(found, found + sTotalCentroids);
+				bUseCentroid.assign(use, use + sTotalCentroids);
+			}
 
 			CDC *cdc;
 			cdc=Display->GetDC();		
@@ -394,10 +420,17 @@ LRESULT CWFSImageDlg::OnUpdateWindow(WPARAM wParam, LPARAM lParam)
 	m_msgID = lParam;
 
 	switch (m_msgID) {
-	case UPDATE_WINDOW:	
+	case UPDATE_WINDOW:
 		m_BUpdate = true;
 		OnPaint();
 		//Invalidate(false);
+		break;
+	case UPDATE_LOOP_FRAME:		// frame from the AO thread, see SetLoopFrame
+		m_BUpdate = true;
+		m_bUseLoopFrame = true;
+		m_bDrawCentroids = m_bLoopDrawCentroids;
+		OnPaint();
+		m_bUseLoopFrame = false;
 		break;
 	default:
 		break;

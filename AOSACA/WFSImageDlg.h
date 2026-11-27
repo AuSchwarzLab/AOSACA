@@ -1,6 +1,7 @@
 #pragma once
 #include "afxwin.h"
 #include "OpenGLControl.h"
+#include <vector>
 
 #define MOUSE_ADJUST_X	5
 #define MOUSE_ADJUST_Y	5
@@ -24,6 +25,9 @@ public:
 	void		setCursor_ImageDlg(int val);
 	void		InitParam();
 	void		SetWFSImageColor();
+	// AO thread: copy frame and centroids for the next UPDATE_LOOP_FRAME paint.
+	// Only called while no loop frame paint is pending (see CAOSACADlg::RequestLoopDisplay).
+	void		SetLoopFrame(const BYTE *img, bool drawCentroids);
 
 private:
 	CAOSACADlg	*m_pParent;
@@ -34,7 +38,13 @@ private:
 	LONG		Stride;
 	BITMAPINFO*	bmi;
 	BYTE*		pDIBSectionBits;
-	unsigned char*	m_ubData;
+	unsigned char*	m_ubData;		// frame handed over by the AO thread
+	bool		m_bUseLoopFrame;	// paint m_ubData and the centroid copies below
+	bool		m_bLoopDrawCentroids;
+	std::vector<double>			m_vLoopCentroids;
+	std::vector<unsigned char>	m_vLoopFound;
+	std::vector<unsigned char>	m_vLoopUse;
+	short		m_sLoopGeoInd;
 	short		m_slx;
 	short		m_sly;
 	HBITMAP		hbm;

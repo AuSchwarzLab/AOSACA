@@ -80,12 +80,15 @@ void CThreadClass::SaveLoopTiming()
 			fprintf(fp, "# AOSACA loop timing, all times in ms\n");
 			fprintf(fp, "# exposure_ms = %d\n", g_AOSACAParams->EXPOSURE_MS);
 			fprintf(fp, "# stale = 1: frame was triggered before the last DM update, -1: no DM update yet / loop open\n");
-			fprintf(fp, "iteration,loop_closed,frame_wait,frame_age,stale,centroids,dm,settle,opt_perform,gui,total\n");
+			fprintf(fp, "# cam_trigger: trigger command, cam_exposure: trigger -> finished buffer, cam_copy: copy + background\n");
+			fprintf(fp, "iteration,loop_closed,frame_wait,frame_age,stale,cam_trigger,cam_exposure,cam_copy,"
+				"centroids,dm,settle,opt_perform,gui,total\n");
 			for (int i = 0; i < m_nTiming; i++)
 			{
 				const LoopTimingRecord &r = m_pTiming[i];
-				fprintf(fp, "%d,%d,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", i, r.loopClosed ? 1 : 0,
-					r.frameWait, r.frameAge, r.stale, r.centroids, r.dm, r.settle, r.optPerform, r.gui, r.total);
+				fprintf(fp, "%d,%d,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", i, r.loopClosed ? 1 : 0,
+					r.frameWait, r.frameAge, r.stale, r.camTrigger, r.camExposure, r.camCopy,
+					r.centroids, r.dm, r.settle, r.optPerform, r.gui, r.total);
 			}
 			fclose(fp);
 		}
@@ -131,6 +134,9 @@ bool CThreadClass::InfMatrixSteps()
 	::WaitForSingleObject(g_AOSACAParams->g_ehCamNewFrame, INFINITE);
 	QueryPerformanceCounter(&m_tFrameReady);
 	m_tFrameTrigger = g_camera->m_tFrameTrigger;
+	m_tFrameTriggered = g_camera->m_tFrameTriggered;
+	m_tFrameBuffer = g_camera->m_tFrameBuffer;
+	m_tFrameDone = g_camera->m_tFrameDone;
 
 	if(!m_pParent->Steps_in_finding_Centroids() && (g_AOSACAParams->g_bPokeMatGeneration || g_AOSACAParams->g_bControlON)) 
 		return false;
@@ -353,6 +359,9 @@ UINT Run_DMAOLoop(LPVOID pParam)
 				timing.frameAge = TicksToMs(parent->m_tFrameReady.QuadPart - parent->m_tFrameTrigger.QuadPart);
 				timing.stale = (g_AOSACAParams->g_bControlON && tLastDM.QuadPart != 0) ?
 					(parent->m_tFrameTrigger.QuadPart < tLastDM.QuadPart ? 1 : 0) : -1;
+				timing.camTrigger = TicksToMs(parent->m_tFrameTriggered.QuadPart - parent->m_tFrameTrigger.QuadPart);
+				timing.camExposure = TicksToMs(parent->m_tFrameBuffer.QuadPart - parent->m_tFrameTriggered.QuadPart);
+				timing.camCopy = TicksToMs(parent->m_tFrameDone.QuadPart - parent->m_tFrameBuffer.QuadPart);
 				timing.centroids = TicksToMs(tCentroids.QuadPart - parent->m_tFrameReady.QuadPart);
 
 				if ((cent_unmatch > g_AOSACAParams->CYCLES_BELOW_SETCENTROIDNO && g_AOSACAParams->g_bControlON) || g_AOSACAParams->g_bResetMirror)
@@ -379,9 +388,9 @@ UINT Run_DMAOLoop(LPVOID pParam)
 				}
 				SetEvent(g_AOSACAParams->g_ehCamSnap);
 				// Updating the WFS image(incl.Centroids), wave map, psf, slope vectors and DM map
+				// computes the analysis and requests a display update, never waits for the GUI
 				(parent->m_pParent)->Opt_Perform(); // step 5
 				g_wflogger->AddFrame();		// only queues the data, returns at once if not logging
-				(parent->m_pParent)->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 				QueryPerformanceCounter(&tOpt);
 				// Update Frequency
 				QueryPerformanceCounter(&time2);
@@ -398,10 +407,8 @@ UINT Run_DMAOLoop(LPVOID pParam)
 				avgDt /= count;
 
 				// Convert to frequency
-				double freq = double(g_AOSACAParams->m_lnFreq) / avgDt;
-				text.Format(_T("%2.1f"), freq);
-				(parent->m_pParent)->SetDlgItemText(IDE_FREQUENCY, text);
-				(parent->m_pParent)->Update_Displays();
+				// shown by the GUI thread with the next display update
+				(parent->m_pParent)->m_dLoopFreq = double(g_AOSACAParams->m_lnFreq) / avgDt;
 
 				QueryPerformanceCounter(&tEnd);
 				timing.dm = TicksToMs(tDM.QuadPart - tCentroids.QuadPart);
@@ -415,9 +422,8 @@ UINT Run_DMAOLoop(LPVOID pParam)
 			{
 				++cent_unmatch;
 				SetEvent(g_AOSACAParams->g_ehCamSnap);
-				// Updating the wave map, psf and slope vectors			
+				// Updating the wave map, psf and slope vectors
 				(parent->m_pParent)->Opt_Perform(); // step 5
-				(parent->m_pParent)->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 			}
 			break;
 		case WAIT_OBJECT_0+2: // Terminate Thread			

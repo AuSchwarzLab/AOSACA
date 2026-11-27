@@ -32,6 +32,9 @@ public:
 		double	frameWait;		// waiting for the camera frame
 		double	frameAge;		// frame trigger -> frame ready
 		int		stale;			// 1: frame triggered before the last DM update, -1: unknown
+		double	camTrigger;		// software trigger command
+		double	camExposure;	// trigger returned -> finished buffer (exposure, readout, transfer)
+		double	camCopy;		// buffer copy + background subtraction
 		double	centroids;		// centroids, slopes, reconstruction (Steps_in_finding_Centroids)
 		double	dm;				// compute + send DM voltages
 		double	settle;			// wait after DM update
@@ -40,7 +43,10 @@ public:
 		double	total;
 	};
 	LARGE_INTEGER	m_tFrameReady;		// set in InfMatrixSteps
-	LARGE_INTEGER	m_tFrameTrigger;	// trigger time of that frame
+	LARGE_INTEGER	m_tFrameTrigger;	// camera timestamps of that frame, see CCamera_IDS
+	LARGE_INTEGER	m_tFrameTriggered;
+	LARGE_INTEGER	m_tFrameBuffer;
+	LARGE_INTEGER	m_tFrameDone;
 	volatile bool	m_bTimingReset;		// set when the loop is started, starts a new timing log
 	void	AddLoopTiming(const LoopTimingRecord &rec);
 	void	SaveLoopTiming();

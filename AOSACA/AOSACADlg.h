@@ -47,7 +47,14 @@ public:
 	void	OnUpdateGeneratePokeMatrixMenu();
 	void	ResetZeroDMMenu();
 
+	// Display of AO loop results: the AO thread only requests an update, the GUI thread draws it
+	bool	IsUIThread();
+	void	RequestLoopDisplay();
+	volatile double	m_dLoopFreq;	// loop rate in Hz, set by the AO thread
+
 private:
+	volatile LONG	m_lLoopDisplayPending;	// 1 while a requested display update is not finished
+	void	UpdateAnalysisWindows();
 
 	mouse_mode_enum m_eMouse_mode;	
 

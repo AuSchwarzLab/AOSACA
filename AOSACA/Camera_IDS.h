@@ -12,7 +12,9 @@ private:
     DWORD       thdid_handle;
     HANDLE      thd_handle;
     long        m_nFrameSizeInBytes;
-    LARGE_INTEGER m_tTrigger;   // time of the last software trigger
+    LARGE_INTEGER m_tTrigger;   // before the last software trigger
+    LARGE_INTEGER m_tTriggered; // after the trigger command returned
+    LARGE_INTEGER m_tBuffer;    // finished buffer received
 
     BYTE *m_pImgBuff;
     BYTE *m_pBkgndBuff;
@@ -49,6 +51,10 @@ public:
     void SubtractBackground(void);
     BOOL SaveImage(CStringA filename, bool bkgnd = false);
 
-    LARGE_INTEGER m_tFrameTrigger;  // trigger time of the snapshot frame last signalled with g_ehCamNewFrame
+    // timestamps of the snapshot frame last signalled with g_ehCamNewFrame
+    LARGE_INTEGER m_tFrameTrigger;      // before the software trigger
+    LARGE_INTEGER m_tFrameTriggered;    // after the trigger command returned
+    LARGE_INTEGER m_tFrameBuffer;       // finished buffer received
+    LARGE_INTEGER m_tFrameDone;         // copied and background subtracted
 };
 

@@ -18,6 +18,8 @@
 #define UPDATE_PGB_WINDOW		-108
 #define UPDATE_PGBD_WINDOW		-109
 #define UPDATE_PGBC_WINDOW		-110
+#define UPDATE_LOOP_DISPLAY		-111	// main dialog: show the latest AO loop result (posted by the AO thread)
+#define UPDATE_LOOP_FRAME		-112	// WFS image dialog: paint the frame handed over by the AO thread
 #define WM_WFLOG_DONE			WM_USER+2	// wavefront logger finished a single measurement
 
 #include "resource.h"		// main symbols

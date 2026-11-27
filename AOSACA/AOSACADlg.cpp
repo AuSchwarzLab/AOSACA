@@ -68,6 +68,8 @@ CAOSACADlg::CAOSACADlg(CWnd* pParent /*=NULL*/)
 	: CDialogEx(CAOSACADlg::IDD, pParent)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
+	m_dLoopFreq = 0.;
+	m_lLoopDisplayPending = 0;
 
 	g_AOSACAParams	= NULL;
 	g_centroids		= NULL;
@@ -346,8 +348,23 @@ LRESULT CAOSACADlg::OnUpdateWindow(WPARAM wParam, LPARAM lParam)
 		Update_Displays();
 //		Invalidate(false);
 		break;
-	case UPDATE_WFSIMG_WINDOW:		
+	case UPDATE_WFSIMG_WINDOW:
 		g_wfsimg->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+		break;
+	case UPDATE_LOOP_DISPLAY:	// requested by the AO thread in RequestLoopDisplay
+		{
+			g_wfsimg->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_LOOP_FRAME);
+			UpdateAnalysisWindows();
+			Update_Displays();
+			SetDlgItemInt(IDE_NUMCENTROIDS, g_centroids->GetCentroidCount());
+			if (g_AOSACAParams->g_bCloseLoopThread)
+			{
+				CString text;
+				text.Format(_T("%2.1f"), (double)m_dLoopFreq);
+				SetDlgItemText(IDE_FREQUENCY, text);
+			}
+			InterlockedExchange(&m_lLoopDisplayPending, 0);	// ready for the next update
+		}
 		break;
 	case UPDATE_DMVMAP_WINDOW:
 		g_dmmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
@@ -676,16 +693,20 @@ bool CAOSACADlg::Steps_in_finding_Centroids(void)
 {
 	bool status = false;
 	status = LocateCentroids();
-	//Once the centroids have been found, image is not fresh anymore
-	SetDlgItemInt(IDE_NUMCENTROIDS, g_centroids->GetCentroidCount());		
 	g_AOSACAParams->g_bControlON?g_centroids->CalcSlopes(NULL, true):g_centroids->CalcSlopes(NULL, false);
-	
-	if (!g_AOSACAParams->g_bControlON || g_AOSACAParams->g_bPokeMatGeneration)
+
+	// In the AO thread the display is updated by Opt_Perform -> RequestLoopDisplay, without waiting for the GUI
+	if (IsUIThread())
 	{
-		g_AOSACAParams->g_bDrawCentroids?g_wfsimg->m_bDrawCentroids = true:g_wfsimg->m_bDrawCentroids = false;
-		g_wfsimg->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+		//Once the centroids have been found, image is not fresh anymore
+		SetDlgItemInt(IDE_NUMCENTROIDS, g_centroids->GetCentroidCount());
+		if (!g_AOSACAParams->g_bControlON || g_AOSACAParams->g_bPokeMatGeneration)
+		{
+			g_AOSACAParams->g_bDrawCentroids?g_wfsimg->m_bDrawCentroids = true:g_wfsimg->m_bDrawCentroids = false;
+			g_wfsimg->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+		}
 	}
-	
+
 	return status;
 }
 
@@ -705,13 +726,8 @@ void CAOSACADlg::Opt_Perform()
 {
 	UpdateMouseMode(MOUSE_NORMAL);
 
-	if (g_AOSACAParams->g_bControlON) //while in closed loop, update WFS image and draw centroids here
-	{
-		g_wfsimg->m_bDrawCentroids = g_AOSACAParams->g_bDrawCentroids;
-		g_wfsimg->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
-		// no camera trigger here: the AO loop triggers the next frame once after the DM has settled,
-		// a second trigger made the loop use a frame taken before the last DM update
-	}
+	// no camera trigger here: the AO loop triggers the next frame once after the DM has settled,
+	// a second trigger made the loop use a frame taken before the last DM update
 
 	// Compute the zernikes
 	g_optcalc->Init_Mahajan();  //already being called before this step, no need to call again
@@ -720,31 +736,58 @@ void CAOSACADlg::Opt_Perform()
 	g_optcalc->Compute_RMS(g_controlpanel->m_FixedDefocusValue);	
 	g_optcalc->Compute_RMS_Southwell();  //10/20/2015
 
+	// Wave map and PSF data
+	if(g_wfmap->m_BUpdate)
+		g_optcalc->Compute_WAVE (g_wfmap->m_dData);
+	if (!g_AOSACAParams->g_bPokeMatGeneration && g_psfmap->m_BUpdate)
+		g_optcalc->Compute_PSF_MTF(g_psfmap->m_dData);
+
+	// Drawing: directly in the GUI thread, otherwise only request it
+	if (IsUIThread())
+		UpdateAnalysisWindows();
+	else
+		RequestLoopDisplay();
+}
+
+// Posts redraws to the analysis windows (GUI thread)
+void CAOSACADlg::UpdateAnalysisWindows()
+{
 	// Drawing the Wave Map
 	if(g_wfmap->m_BUpdate)
-	{
-		g_optcalc->Compute_WAVE (g_wfmap->m_dData);
 		g_wfmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
-	}
 
 	if (!g_AOSACAParams->g_bPokeMatGeneration)
 	{
 		// Drawing the PSF
 		if(g_psfmap->m_BUpdate)
-		{
-			g_optcalc->Compute_PSF_MTF(g_psfmap->m_dData);		
 			g_psfmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
-		}
 		// Drawing the slope vectors
-		if(g_svmap->m_BUpdate) 
+		if(g_svmap->m_BUpdate)
 			g_svmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 		// Check if the window is visible
-		if(g_rtplot->m_BUpdate)// g_AOSACAParams->g_bControlON && 
+		if(g_rtplot->m_BUpdate)// g_AOSACAParams->g_bControlON &&
 			g_rtplot->PostMessageW(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
-	}	
+	}
 	// Refresh the Wavefront Correction Image to reflect new voltages
 	if (g_AOSACAParams->g_bUpdateDMVMap && g_dmmap->m_BUpdate)
 	g_dmmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+}
+
+bool CAOSACADlg::IsUIThread()
+{
+	return ::GetCurrentThreadId() == ::GetWindowThreadProcessId(m_hWnd, NULL);
+}
+
+// Called by the AO thread after a processed frame. Hands the frame to the WFS window and posts
+// one display update to the GUI thread. If the previous update is not drawn yet, this frame is
+// not displayed, so the AO loop never waits for the GUI.
+void CAOSACADlg::RequestLoopDisplay()
+{
+	if (InterlockedCompareExchange(&m_lLoopDisplayPending, 1, 0) != 0)
+		return;
+	g_wfsimg->SetLoopFrame(g_AOSACAParams->g_pLocalImgBuff, g_AOSACAParams->g_bDrawCentroids);
+	if (!PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_LOOP_DISPLAY))
+		InterlockedExchange(&m_lLoopDisplayPending, 0);	// not posted, try again with the next frame
 }
 
 void CAOSACADlg::Update_Displays()
