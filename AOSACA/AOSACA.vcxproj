@@ -545,6 +545,7 @@ echo.
     <ClInclude Include="RTPlotDlg.h" />
     <ClInclude Include="SVMapDlg.h" />
     <ClInclude Include="ThreadClass.h" />
+    <ClInclude Include="WavefrontLogger.h" />
     <ClInclude Include="WFMapDlg.h" />
     <ClInclude Include="WFSImageDlg.h" />
     <CustomBuild Include="Resource.h">
@@ -674,6 +675,7 @@ makehm /h /a afxhh.h IDW_,HIDW_,0x50000 "%(FullPath)" &gt;&gt; "hlp\HTMLDefines.
     </ClCompile>
     <ClCompile Include="SVMapDlg.cpp" />
     <ClCompile Include="ThreadClass.cpp" />
+    <ClCompile Include="WavefrontLogger.cpp" />
     <ClCompile Include="WFMapDlg.cpp" />
     <ClCompile Include="WFSImageDlg.cpp" />
   </ItemGroup>

@@ -15,6 +15,7 @@ extern CCamera_IDS		*g_camera;
 extern CCentroid		*g_centroids;
 extern COptCalc			*g_optcalc;
 extern CControlPanelDlg	*g_controlpanel;
+extern CWavefrontLogger	*g_wflogger;
 
 // CThreadClass
 UINT Run_DMAOLoop(LPVOID pParam); //Main Thread
@@ -287,7 +288,8 @@ UINT Run_DMAOLoop(LPVOID pParam)
 				SetEvent(g_AOSACAParams->g_ehCamSnap);
 				// Updating the WFS image(incl.Centroids), wave map, psf, slope vectors and DM map
 				(parent->m_pParent)->Opt_Perform(); // step 5
-				(parent->m_pParent)->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);		
+				g_wflogger->AddFrame();		// only queues the data, returns at once if not logging
+				(parent->m_pParent)->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 				// Update Frequency
 				QueryPerformanceCounter(&time2);
 				double dt = double(time2.QuadPart - time1.QuadPart);

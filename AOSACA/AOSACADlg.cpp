@@ -29,6 +29,7 @@ CPupilView			*g_pupilview;
 CThreadClass		*g_dmaothread;
 CProgressDlg		*g_progressdlg;		// pointer to progressbar window
 CAOSACAParamsDlg	*g_aosacaparamsdlg;
+CWavefrontLogger	*g_wflogger;
 
 // CAboutDlg dialog used for App About
 
@@ -310,6 +311,9 @@ BOOL CAOSACADlg::OnInitDialog()
 	g_rtplot->MoveWindow(&mainrect, true);
 	g_rtplot->ShowWindow(SW_SHOW);
 
+	// Wavefront logger, fed by the AO thread
+	g_wflogger = new CWavefrontLogger();
+
 	//Create an object for thread class
 	g_dmaothread = new CThreadClass();
 	g_dmaothread->InitInstance(this);
@@ -483,6 +487,8 @@ void CAOSACADlg::OnClose()
 		g_dmaothread->ExitInstance();
 	}
 	delete g_dmaothread;
+	delete g_wflogger;	// stops logging and closes the file
+	g_wflogger = NULL;
 	if (g_controlpanel) {
 		g_controlpanel->DestroyWindow();
 		delete g_controlpanel;

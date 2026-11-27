@@ -16,6 +16,7 @@ extern CCamera_IDS		*g_camera;
 extern CCentroid	*g_centroids;
 extern COptCalc		*g_optcalc;
 extern CPupilView	*g_pupilview;
+extern CWavefrontLogger	*g_wflogger;
 // CControlPanelDlg dialog
 
 IMPLEMENT_DYNAMIC(CControlPanelDlg, CDialogEx)
@@ -31,6 +32,7 @@ CControlPanelDlg::CControlPanelDlg(CWnd* pParent /*=NULL*/)
 	m_bCAOtoggle = FALSE;
 	m_bCDefocusToggle = FALSE;
 	m_bCPreCorrApply = FALSE;
+	m_bWFStartedAuto = false;
 	m_eNetMsg = new HANDLE[1];
 
 	m_eNetMsg[0] = CreateEvent(NULL, FALSE, FALSE, L"IGUIDE_NETCOMM_EVENT");
@@ -83,8 +85,6 @@ void CControlPanelDlg::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDB_CONTROL_DM_CLOOP, m_CLoopToggle);
 	DDX_Control(pDX, IDB_CONTROL_DM_CLOOPSTOP, m_CLoopToggleStop);
 	DDX_Control(pDX, IDB_CONTROL_DM_FLAT, m_FlatDM);
-	DDX_Control(pDX, IDB_CONTROL_ICANDI_LIVE, m_ICANDILive);
-	DDX_Control(pDX, IDB_CONTROL_ICANDI_RECORD, m_ICANDIRec);
 	DDX_Control(pDX, IDS_CONTROL_CAM_EXP, m_SCamExp);
 	DDX_Control(pDX, IDS_CONTROL_CAM_GAIN, m_SCamGain);
 	DDX_Control(pDX, IDS_CONTROL_ANALYSIS_THRESHOLD, m_SThreshold);
@@ -115,10 +115,10 @@ BEGIN_MESSAGE_MAP(CControlPanelDlg, CDialogEx)
 	ON_BN_CLICKED(IDB_CONTROL_ANALYSIS_OPTPERF, &CControlPanelDlg::OnBnClickedControlAnalysisOptperf)
 	ON_BN_CLICKED(IDB_CONTROL_DM_CLOOP, &CControlPanelDlg::OnBnClickedControlDmCloop)
 	ON_BN_CLICKED(IDB_CONTROL_DM_FLAT, &CControlPanelDlg::OnBnClickedControlDmFlat)
-	ON_BN_CLICKED(IDB_CONTROL_ICANDI_LIVE, &CControlPanelDlg::OnBnClickedControlIcandiLive)
-	ON_BN_CLICKED(IDB_CONTROL_ICANDI_RECORD, &CControlPanelDlg::OnBnClickedControlIcandiRecord)
-	ON_BN_CLICKED(IDB_CONTROL_ICANDI_STAB_START, &CControlPanelDlg::OnBnClickedControlIcandiStabStart)
-	ON_BN_CLICKED(IDB_CONTROL_ICANDI_STAB_RESET, &CControlPanelDlg::OnBnClickedControlIcandiStabReset)
+	ON_BN_CLICKED(IDB_CONTROL_WFMEAS_SINGLE, &CControlPanelDlg::OnBnClickedControlWfmeasSingle)
+	ON_BN_CLICKED(IDB_CONTROL_WFMEAS_CONT, &CControlPanelDlg::OnBnClickedControlWfmeasCont)
+	ON_MESSAGE(WM_WFLOG_DONE, &CControlPanelDlg::OnWFLogDone)
+	ON_WM_TIMER()
 	ON_BN_CLICKED(IDC_CONTROL_ANALYSIS_PENALIZETIPTILT, &CControlPanelDlg::OnBnClickedControlAnalysisPenalizetiptilt)
 	ON_BN_CLICKED(IDC_CONTROL_ANALYSIS_RENEWPMAT, &CControlPanelDlg::OnBnClickedControlAnalysisRenewpmat)
 	ON_BN_CLICKED(IDC_CONTROL_ANALYSIS_AUTO, &CControlPanelDlg::OnBnClickedControlAnalysisAuto)
@@ -207,8 +207,6 @@ BOOL CControlPanelDlg::OnInitDialog()
 	m_CLoopToggleStop.LoadBitmaps(IDB_CLCLOSEDU, IDB_CLCLOSEDD, NULL, NULL);
 	m_FlatDM.LoadBitmaps(IDB_FLATDMU, IDB_FLATDMD, NULL, NULL);
 	m_FlatDM.EnableWindow(g_AOSACAParams->g_bDMReady);
-	m_ICANDILive.LoadBitmaps(IDB_LIVEU, IDB_LIVED, NULL, IDB_LIVEX);
-	m_ICANDIRec.LoadBitmaps(IDB_RECORDU, IDB_RECORDD, NULL, IDB_RECORDX);
 	
 	rect.left = 31;	rect.right  = rect.left+ 40;
 	rect.top  = 48; rect.bottom = rect.top + 20;
@@ -265,15 +263,6 @@ BOOL CControlPanelDlg::OnInitDialog()
 					 rect, this, IDE_CONTROL_DEFOCUS_STEPSIZE);
 	
 					 
-	rect.left = 168;	rect.right  = rect.left+ 65;
-	rect.top  = 368; rect.bottom = rect.top + 20;
-	m_ePrefix.Create(WS_CHILD | WS_VISIBLE | ES_CENTER | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,  
-					 rect, this, IDE_CONTROL_ICANDI_RECORD_PREFIX);
-//	m_ePrefix.SetWindowText(m_strLogPrefix);
-	
-	rect.top  = rect.bottom+3; rect.bottom = rect.top + 20;
-	m_eLength.Create(WS_CHILD | WS_VISIBLE | ES_CENTER | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER,  
-					 rect, this, IDE_CONTROL_ICANDI_RECORD_DURATION);
 
 	m_eCamExp.SetValidation(MYEDIT_INTEGER, g_AOSACAParams->EXPOSURE_MS, 1, 180, 3, -1, false);
 	m_eCamGain.SetValidation(MYEDIT_INTEGER, g_AOSACAParams->CAMGAIN_DB, 0, 20, 2, -1, false);
@@ -289,8 +278,6 @@ BOOL CControlPanelDlg::OnInitDialog()
 	m_ePreCorrection_Axis.SetValidation(MYEDIT_INTEGER, m_PreAxisValue, 0, 179, 3, 0, false);
 	m_eFixedDef.SetValidation(MYEDIT_DOUBLE, m_FixedDefocusValue, -2, 2, 1, 3, true);
 	m_eDefStep.SetValidation(MYEDIT_DOUBLE, m_DefocusStepSize, 0.005, 0.1, 1, 3, false);
-	m_ePrefix.SetValidation(MYEDIT_ALPHANUMERIC);
-	m_eLength.SetValidation(MYEDIT_INTEGER, 15, 1, 120, 3, -1, false);
 
 	m_bCPenalizeTilt	= FALSE;
 	m_bCRenewPmat		= FALSE;
@@ -664,27 +651,103 @@ void CControlPanelDlg::OnBnClickedControlDmFlat()
 }
 
 
-void CControlPanelDlg::OnBnClickedControlIcandiLive()
+// Auto measure runs the AO thread without correction, which feeds the wavefront logger.
+// Returns false if no measurement can be started (pupil center / optical performance not done yet).
+bool CControlPanelDlg::WFMeasEnsureRunning()
 {
-	// TODO: Add your control notification handler code here
+	m_bWFStartedAuto = false;
+	if (g_AOSACAParams->g_bCloseLoopThread)		// closed loop or auto measure already running
+		return true;
+	if (!m_bFlags[4])
+	{
+		g_AOSACAParams->g_stAppErrBuff = _T("Select the pupil center and run Optical Performance first.");
+		g_AOSACAParams->ShowError(MB_ICONINFORMATION);
+		return false;
+	}
+	m_CAutoRefraction.SetCheck(BST_CHECKED);
+	OnBnClickedControlAnalysisAuto();
+	m_bWFStartedAuto = true;
+	return true;
 }
 
-
-void CControlPanelDlg::OnBnClickedControlIcandiRecord()
+// Stops auto measure again if it was started for the wavefront measurement
+void CControlPanelDlg::WFMeasStopAuto()
 {
-	// TODO: Add your control notification handler code here
+	if (m_bWFStartedAuto && m_CAutoRefraction.GetCheck() == BST_CHECKED)
+	{
+		m_CAutoRefraction.SetCheck(BST_UNCHECKED);
+		OnBnClickedControlAnalysisAuto();
+	}
+	m_bWFStartedAuto = false;
 }
 
-
-void CControlPanelDlg::OnBnClickedControlIcandiStabStart()
+void CControlPanelDlg::OnBnClickedControlWfmeasSingle()
 {
-	// TODO: Add your control notification handler code here
+	if (g_wflogger->IsActive() || !WFMeasEnsureRunning())
+		return;
+	if (!g_wflogger->Start(WFMEAS_AVERAGE_FRAMES, m_hWnd))
+	{
+		WFMeasStopAuto();
+		return;
+	}
+	GetDlgItem(IDB_CONTROL_WFMEAS_SINGLE)->EnableWindow(FALSE);
+	GetDlgItem(IDB_CONTROL_WFMEAS_CONT)->EnableWindow(FALSE);
+	CString text;
+	text.Format(_T("Measuring (average of %d frames) ..."), WFMEAS_AVERAGE_FRAMES);
+	SetDlgItemText(IDL_CONTROL_WFMEAS_STATUS, text);
 }
 
-
-void CControlPanelDlg::OnBnClickedControlIcandiStabReset()
+void CControlPanelDlg::OnBnClickedControlWfmeasCont()
 {
-	// TODO: Add your control notification handler code here
+	CString text;
+	if (g_wflogger->IsActive())
+	{
+		// stop running measurement
+		KillTimer(WFMEAS_TIMER_ID);
+		g_wflogger->Stop();
+		WFMeasStopAuto();
+		SetDlgItemText(IDB_CONTROL_WFMEAS_CONT, _T("Start wavefront measurement"));
+		GetDlgItem(IDB_CONTROL_WFMEAS_SINGLE)->EnableWindow(TRUE);
+		text.Format(_T("Saved %ld frames: measurements\\%s"), g_wflogger->GetFrameCount(), (LPCTSTR)g_wflogger->GetShortName());
+		SetDlgItemText(IDL_CONTROL_WFMEAS_STATUS, text);
+		return;
+	}
+
+	if (!WFMeasEnsureRunning())
+		return;
+	if (!g_wflogger->Start(0, m_hWnd))
+	{
+		WFMeasStopAuto();
+		return;
+	}
+	SetDlgItemText(IDB_CONTROL_WFMEAS_CONT, _T("Stop wavefront measurement"));
+	GetDlgItem(IDB_CONTROL_WFMEAS_SINGLE)->EnableWindow(FALSE);
+	SetTimer(WFMEAS_TIMER_ID, 500, NULL);
+	OnTimer(WFMEAS_TIMER_ID);
+}
+
+// Single measurement finished (posted by the logger thread)
+LRESULT CControlPanelDlg::OnWFLogDone(WPARAM wParam, LPARAM lParam)
+{
+	g_wflogger->Stop();
+	WFMeasStopAuto();
+	GetDlgItem(IDB_CONTROL_WFMEAS_SINGLE)->EnableWindow(TRUE);
+	GetDlgItem(IDB_CONTROL_WFMEAS_CONT)->EnableWindow(TRUE);
+	CString text;
+	text.Format(_T("Saved: measurements\\%s"), (LPCTSTR)g_wflogger->GetShortName());
+	SetDlgItemText(IDL_CONTROL_WFMEAS_STATUS, text);
+	return 0;
+}
+
+void CControlPanelDlg::OnTimer(UINT_PTR nIDEvent)
+{
+	if (nIDEvent == WFMEAS_TIMER_ID && g_wflogger->IsActive())
+	{
+		CString text;
+		text.Format(_T("Recording: measurements\\%s\n%ld frames"), (LPCTSTR)g_wflogger->GetShortName(), g_wflogger->GetFrameCount());
+		SetDlgItemText(IDL_CONTROL_WFMEAS_STATUS, text);
+	}
+	CDialogEx::OnTimer(nIDEvent);
 }
 
 
@@ -758,36 +821,6 @@ void CControlPanelDlg::OnBnClickedControlDmAoonoff()
 	else
 		g_optcalc->AO_Off(false);
 	m_pParent->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_DMVMAP_WINDOW);
-}
-
-void CControlPanelDlg::createDirectory()
-{
-	CString val, initials;
-	GetDlgItemText(IDE_CONTROL_ICANDI_RECORD_PREFIX, initials);
-	initials.TrimLeft();
-	initials.TrimRight();	
-	SYSTEMTIME systime;
-	GetLocalTime(&systime);
-/*	val.Format("%i_%i_%i_%i_%i\\", systime.wMonth, systime.wDay, systime.wYear, systime.wHour,systime.wMinute);
-	if (m_pParent->m_strLogPrefix != initials)
-		m_pParent->m_strLogPrefix = initials;
-	
-	initials = initials+"\\";
-	m_pParent->m_strLogFilePath = LOGS_FOLDER + initials;
-	CreateDirectory(m_pParent->m_strLogFilePath,NULL);
-	m_pParent->m_strLogFilePath = m_pParent->m_strLogFilePath+ "AbberReports\\";
-	CreateDirectory(m_pParent->m_strLogFilePath,NULL);
-	m_pParent->m_strLogFilePath = m_pParent->m_strLogFilePath+val;
-	CreateDirectory(m_pParent->m_strLogFilePath,NULL);		
-	m_pParent->m_nAbberRptCnt = 0;
-	val = initials + val;				
-	if (m_pParent->m_bImaging)
-	{
-		m_strdir_path.Format("C%s",val);
-		SendImagingCommand(m_strdir_path);
-		m_strdir_path.Delete(0);
-		m_nGrabCount = 0;
-	}*/
 }
 
 bool CControlPanelDlg::FindCentroids()
@@ -1087,8 +1120,7 @@ BOOL CControlPanelDlg::PreTranslateMessage(MSG* pMsg)
 			{
 				CWnd *pWnd = GetFocus();
 				if (pWnd != &m_eCamExp && pWnd != &m_eCamGain && pWnd != &m_eCentThreshold && pWnd != &m_eMinCent && pWnd != &m_eIntGain && pWnd != &m_eModestoZero 
-					&& pWnd != &m_ePupilSize && pWnd != &m_eFixedDef && pWnd != &m_eDefStep && pWnd != &m_ePreCorrection_Def && pWnd != &m_ePreCorrection_Cyl && pWnd != &m_ePreCorrection_Axis && 
-					pWnd != &m_ePrefix && pWnd != &m_eLength)
+					&& pWnd != &m_ePupilSize && pWnd != &m_eFixedDef && pWnd != &m_eDefStep && pWnd != &m_ePreCorrection_Def && pWnd != &m_ePreCorrection_Cyl && pWnd != &m_ePreCorrection_Axis)
 				{
 				Update_Defocus(true);
 				}
@@ -1099,8 +1131,7 @@ BOOL CControlPanelDlg::PreTranslateMessage(MSG* pMsg)
 			{
 				CWnd *pWnd = GetFocus();
 				if (pWnd != &m_eCamExp && pWnd != &m_eCamGain && pWnd != &m_eCentThreshold && pWnd != &m_eMinCent && pWnd != &m_eIntGain && pWnd != &m_eModestoZero 
-					&& pWnd != &m_ePupilSize && pWnd != &m_eFixedDef && pWnd != &m_eDefStep && pWnd != &m_ePreCorrection_Def && pWnd != &m_ePreCorrection_Cyl && pWnd != &m_ePreCorrection_Axis && 
-					pWnd != &m_ePrefix && pWnd != &m_eLength)
+					&& pWnd != &m_ePupilSize && pWnd != &m_eFixedDef && pWnd != &m_eDefStep && pWnd != &m_ePreCorrection_Def && pWnd != &m_ePreCorrection_Cyl && pWnd != &m_ePreCorrection_Axis)
 				{
 				Update_Defocus(false);
 				}
@@ -1223,8 +1254,7 @@ HBRUSH CControlPanelDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 		if( (pWnd->GetDlgCtrlID() == IDC_CONTROL_ANALYSIS_PENALIZETIPTILT) || (pWnd->GetDlgCtrlID() == IDC_CONTROL_ANALYSIS_RENEWPMAT) || (pWnd->GetDlgCtrlID() == IDC_CONTROL_ANALYSIS_AUTO) 
 			|| (pWnd->GetDlgCtrlID() == IDC_CONTROL_REFRACTION_APPLY) || (pWnd->GetDlgCtrlID() == IDC_CONTROL_DM_AOONOFF) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_CAMERA)
 			|| (pWnd->GetDlgCtrlID() == IDG_CONTROL_ANALYSIS) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_CLOOPPARAMS) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_REFRACTION)
-			|| (pWnd->GetDlgCtrlID() == IDG_CONTROL_DEFOCUS) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_DM) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_ICANDI) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_ICANDI_RECORD)
-			|| (pWnd->GetDlgCtrlID() == IDG_CONTROL_ICANDI_STAB))
+			|| (pWnd->GetDlgCtrlID() == IDG_CONTROL_DEFOCUS) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_DM) || (pWnd->GetDlgCtrlID() == IDG_CONTROL_WFMEAS))
 			return (HBRUSH)(m_frgndbrush.GetSafeHandle());
 		else
 			return (HBRUSH)(g_AOSACAParams->m_bkgndbrush.GetSafeHandle());

@@ -6,6 +6,7 @@ AOSACA/AOSACA.ini
 AOSACA/utils/BAX404*.txt
 wfs_mask.txt
 poke_matrix_slopes/
+AOSACA/measurements/
 *.dll
 *.lib
 *.chm

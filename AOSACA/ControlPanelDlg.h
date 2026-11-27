@@ -5,6 +5,8 @@
 #include "..\NetCom\socklistener.h"
 
 #define MAX_SAVE_LENGTH_SECS	120
+#define WFMEAS_AVERAGE_FRAMES	5	// frames averaged for "Do one measurement"
+#define WFMEAS_TIMER_ID			1	// status update while recording
 
 // CControlPanelDlg dialog
 
@@ -28,8 +30,6 @@ private:
 	CMyEditCtrl	m_ePreCorrection_Def;
 	CMyEditCtrl	m_ePreCorrection_Cyl;
 	CMyEditCtrl	m_ePreCorrection_Axis;
-	CMyEditCtrl	m_ePrefix;
-	CMyEditCtrl	m_eLength;
 	// Dialog brushes
 	CBrush m_editbkgndbrush;
 	CBrush m_frgndbrush;
@@ -72,6 +72,7 @@ private:
 	HANDLE		m_ehCPanelThreadClose;	
 	HANDLE		m_ehCPanelThreadClosed;
 	bool		m_bRunning;
+	bool		m_bWFStartedAuto;	// auto measure was started by the wavefront measurement
 
 	//Funcitons
 	void	Get_SnapShot();
@@ -80,7 +81,8 @@ private:
 	CString		parse_Outputfile(CString inp_str, CString search_str);
 	bool	FindCentroids();
 	void	SubBkgnd();
-	void	createDirectory();
+	bool	WFMeasEnsureRunning();
+	void	WFMeasStopAuto();
 	void	Update_Defocus(BOOL);
 	void	Reset_Defocus();
 	void	SendImagingCommand(CString);
@@ -131,8 +133,6 @@ public:
 	CBitmapButton m_CLoopToggle;
 	CBitmapButton m_CLoopToggleStop;
 	CBitmapButton m_FlatDM;
-	CBitmapButton m_ICANDILive;
-	CBitmapButton m_ICANDIRec;
 	CScrollBar m_SCamExp;
 	CScrollBar m_SCamGain;
 	CScrollBar m_SThreshold;
@@ -156,10 +156,10 @@ public:
 	afx_msg void OnBnClickedControlAnalysisOptperf();
 	afx_msg void OnBnClickedControlDmCloop();
 	afx_msg void OnBnClickedControlDmFlat();
-	afx_msg void OnBnClickedControlIcandiLive();
-	afx_msg void OnBnClickedControlIcandiRecord();
-	afx_msg void OnBnClickedControlIcandiStabStart();
-	afx_msg void OnBnClickedControlIcandiStabReset();
+	afx_msg void OnBnClickedControlWfmeasSingle();
+	afx_msg void OnBnClickedControlWfmeasCont();
+	afx_msg LRESULT OnWFLogDone(WPARAM wParam, LPARAM lParam);
+	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	afx_msg void OnBnClickedControlAnalysisPenalizetiptilt();
 	afx_msg void OnBnClickedControlAnalysisRenewpmat();
 	afx_msg void OnBnClickedControlAnalysisShowcentroids();
