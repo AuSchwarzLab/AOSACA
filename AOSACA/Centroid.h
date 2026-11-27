@@ -49,7 +49,8 @@ public:
 
 	// Retrieval Functions		
 	short	GetCentroidCount();
-	short	get_TotalCentCount(){return m_nTotalCentroids;}	
+	short	get_TotalCentCount(){return m_nTotalCentroids;}
+	bool	IsSearchArrayReady(){return m_centroid_matrix != NULL;}	// pupil center selected
 	short	get_UseCentCount();	
 	bool	FetchSlopeVector(double *dest, bool *found);
 	void	get_RefPoints(double *dest);

@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "AOSACA.h"
 #include "ThreadClass.h"
+#include "DMSettling.h"
 #include <MMSystem.h>
 
 #ifdef _DEBUG
@@ -37,6 +38,7 @@ BOOL CThreadClass::InitInstance(CAOSACADlg *parent)
 	m_pParent = parent;
 	m_ehThreadExit = CreateEvent(NULL, FALSE, FALSE, _T("THREAD_EXIT_EVENT"));
 	m_ehThreadClose = CreateEvent(NULL, FALSE, FALSE, _T("CLOOP_THREAD_CLOSE_EVENT"));
+	m_ehDMSettleTest = CreateEvent(NULL, FALSE, FALSE, NULL);
 	AfxBeginThread(Run_DMAOLoop, this, THREAD_PRIORITY_NORMAL,0,0,NULL);
 	return TRUE;
 }
@@ -54,6 +56,7 @@ int CThreadClass::ExitInstance()
 	::WaitForSingleObject(m_ehThreadExit, 100);
 	CloseHandle(m_ehThreadExit);
 	CloseHandle(m_ehThreadClose);
+	CloseHandle(m_ehDMSettleTest);
 	SetEvent(g_AOSACAParams->g_ehCLoopShutdown);
 	return CWinThread::ExitInstance();
 }
@@ -93,12 +96,12 @@ UINT Run_DMAOLoop(LPVOID pParam)
 	CThreadClass *parent = (CThreadClass *)pParam;
 	long cent_unmatch = 0;
 	double telapse = 0.;
-	CString text;
 	CString errBuff;
-	HANDLE hThreadEvents[3];
+	HANDLE hThreadEvents[4];
 	hThreadEvents[0] = g_AOSACAParams->g_ehPokeThread;
 	hThreadEvents[1] = g_AOSACAParams->g_ehCLoopThread;
-	hThreadEvents[2] = parent->m_ehThreadClose;	
+	hThreadEvents[2] = parent->m_ehThreadClose;
+	hThreadEvents[3] = parent->m_ehDMSettleTest;
 	static double elapsedTimes[10] = { 0.0 };
 	static int elapsedIndex = 0;
 	static bool bufferFull = false;
@@ -107,13 +110,12 @@ UINT Run_DMAOLoop(LPVOID pParam)
 	LARGE_INTEGER time2;
 	CEvent WaitEvent;
 	short waitTimePMG = 120;
-	short waitTimeCL = 20;
 
 	bool bRunThread = true;
 	//__int64 tstart;
 	do
 	{
-		switch(::WaitForMultipleObjects(3, hThreadEvents, FALSE, INFINITE))
+		switch(::WaitForMultipleObjects(4, hThreadEvents, FALSE, INFINITE))
 		{
 		case WAIT_OBJECT_0: // Influence matrix computation
 			{				
@@ -281,7 +283,7 @@ UINT Run_DMAOLoop(LPVOID pParam)
 				{			
 					g_optcalc->Compute_Voltages();								
 					g_optcalc->Send_Voltages(COMP_BIT);
-					::WaitForSingleObject(WaitEvent, waitTimeCL);
+					g_AOSACAParams->PreciseWaitMs(g_AOSACAParams->DM_SETTLE_MS);
 					// Update the wavefront correction image
 					g_AOSACAParams->g_bUpdateDMVMap = true;						
 				}	
@@ -314,9 +316,13 @@ UINT Run_DMAOLoop(LPVOID pParam)
 				(parent->m_pParent)->Opt_Perform(); // step 5
 			}
 			break;
-		case WAIT_OBJECT_0+2: // Terminate Thread			
+		case WAIT_OBJECT_0+2: // Terminate Thread
 			bRunThread = false;
 			SetEvent(parent->m_ehThreadExit);
+			break;
+		case WAIT_OBJECT_0+3: // DM settling measurement
+			MeasureDMSettling(parent->m_strDMSettleResult);
+			(parent->m_pParent)->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_DMSETTLE_DONE);
 			break;
 		default:
 			break;

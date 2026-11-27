@@ -17,6 +17,8 @@ public:
 	Thread_ID	cur_ID;
 	HANDLE		m_ehThreadExit;
 	HANDLE		m_ehThreadClose;
+	HANDLE		m_ehDMSettleTest;		// starts the DM settling measurement
+	CString		m_strDMSettleResult;	// its summary, read by the GUI after UPDATE_DMSETTLE_DONE
 
 private:
 	CWinThread	*thread;

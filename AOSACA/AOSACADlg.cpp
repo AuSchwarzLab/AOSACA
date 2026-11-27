@@ -70,6 +70,7 @@ CAOSACADlg::CAOSACADlg(CWnd* pParent /*=NULL*/)
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 	m_dLoopFreq = 0.;
 	m_lLoopDisplayPending = 0;
+	m_bDMSettleLive = false;
 
 	g_AOSACAParams	= NULL;
 	g_centroids		= NULL;
@@ -125,6 +126,7 @@ BEGIN_MESSAGE_MAP(CAOSACADlg, CDialogEx)
 	ON_COMMAND(ID_EDIT_PUPILCAMERASETTINGS, &CAOSACADlg::OnEditPupilcamerasettings)
 	ON_COMMAND(ID_HELP_ABOUTAOSACA, &CAOSACADlg::OnHelpAboutaosaca)
 	ON_COMMAND(ID_TOOLS_SAVEMIRRORSHAPE, &CAOSACADlg::OnToolsSavemirrorshape)
+	ON_COMMAND(ID_TOOLS_MEASUREDMSETTLING, &CAOSACADlg::OnToolsMeasuredmsettling)
 	ON_MESSAGE(WM_APP_SHOW_ERROR_MESSAGE, &CAOSACADlg::OnShowErrorMessage)
 	ON_WM_SHOWWINDOW()
 END_MESSAGE_MAP()
@@ -377,6 +379,16 @@ LRESULT CAOSACADlg::OnUpdateWindow(WPARAM wParam, LPARAM lParam)
 		break;
 	case UPDATE_PGBC_WINDOW:
 		g_progressdlg->Close();
+		break;
+	case UPDATE_DMSETTLE_DONE:
+		g_controlpanel->EnableWindow(TRUE);
+		m_bMenuFlags[8] = true;
+		OnUpdateMenu();
+		m_Statusbar.SetText(_T(""), 0, 0);
+		if (m_bDMSettleLive)
+			SetEvent(g_AOSACAParams->g_ehCamLive);
+		g_AOSACAParams->g_stAppErrBuff = g_dmaothread->m_strDMSettleResult;
+		g_AOSACAParams->ShowError(MB_ICONINFORMATION);
 		break;
 	default:
 		break;
@@ -1069,6 +1081,36 @@ void CAOSACADlg::OnToolsSavemirrorshape()
 	}
 }
 
+// Runs MeasureDMSettling in the AO thread, finished with UPDATE_DMSETTLE_DONE
+void CAOSACADlg::OnToolsMeasuredmsettling()
+{
+	g_AOSACAParams->g_stAppErrBuff.Empty();
+	if (!g_AOSACAParams->g_bDMReady || !g_AOSACAParams->g_bCamReady)
+		g_AOSACAParams->g_stAppErrBuff = _T("DM and camera are needed for this measurement.");
+	else if (g_AOSACAParams->g_bCloseLoopThread || g_AOSACAParams->g_bPokeMatGeneration)
+		g_AOSACAParams->g_stAppErrBuff = _T("Stop the AO loop / auto measure first.");
+	else if (!g_centroids->IsSearchArrayReady())
+		g_AOSACAParams->g_stAppErrBuff = _T("Select the pupil center first.");
+	if (!g_AOSACAParams->g_stAppErrBuff.IsEmpty())
+	{
+		g_AOSACAParams->ShowError(MB_ICONINFORMATION);
+		return;
+	}
+
+	// the camera must only take the snapshots of the measurement
+	m_bDMSettleLive = (g_AOSACAParams->g_last_click == LIVE);
+	if (m_bDMSettleLive)
+	{
+		ResetEvent(g_AOSACAParams->g_ehCamLive);
+		Sleep(100);		// let a running live frame finish
+	}
+	g_controlpanel->EnableWindow(FALSE);
+	m_bMenuFlags[8] = false;
+	OnUpdateMenu();
+	m_Statusbar.SetText(_T("Measuring DM settling time (about 30 s) ..."), 0, 0);
+	SetEvent(g_dmaothread->m_ehDMSettleTest);
+}
+
 void CAOSACADlg::OnViewDrawcentroids()
 {
 	// TODO: Add your command handler code here
@@ -1233,6 +1275,8 @@ void CAOSACADlg::OnUpdateMenu()
 					:submenu->EnableMenuItem(ID_TOOLS_TESTDMACTUATORS, MF_GRAYED | MF_BYCOMMAND);	//Test DM
 	(m_bMenuFlags[8] && !g_AOSACAParams->g_bControlON) ? submenu->EnableMenuItem(ID_TOOLS_SAVEMIRRORSHAPE, MF_ENABLED | MF_BYCOMMAND)
 					:submenu->EnableMenuItem(ID_TOOLS_SAVEMIRRORSHAPE, MF_GRAYED | MF_BYCOMMAND);	//Test DM
+	(m_bMenuFlags[8] && !g_AOSACAParams->g_bControlON) ? submenu->EnableMenuItem(ID_TOOLS_MEASUREDMSETTLING, MF_ENABLED | MF_BYCOMMAND)
+					:submenu->EnableMenuItem(ID_TOOLS_MEASUREDMSETTLING, MF_GRAYED | MF_BYCOMMAND);	//DM settling
 }
 // Done Menu handler functions
 

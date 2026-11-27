@@ -227,6 +227,9 @@
     <ClInclude Include="WavefrontLogger.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="DMSettling.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="AOSACAParamsDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -806,6 +809,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="WavefrontLogger.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="DMSettling.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="AOSACAParamsDlg.cpp">

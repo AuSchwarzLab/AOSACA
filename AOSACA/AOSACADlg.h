@@ -54,6 +54,7 @@ public:
 
 private:
 	volatile LONG	m_lLoopDisplayPending;	// 1 while a requested display update is not finished
+	bool	m_bDMSettleLive;	// camera was in live mode before the DM settling measurement
 	void	UpdateAnalysisWindows();
 
 	mouse_mode_enum m_eMouse_mode;	
@@ -102,6 +103,7 @@ public:
 	afx_msg void OnEditPupilcamerasettings();
 	afx_msg void OnHelpAboutaosaca();
 	afx_msg void OnToolsSavemirrorshape();
+	afx_msg void OnToolsMeasuredmsettling();
 	virtual BOOL DestroyWindow();
 	afx_msg void OnShowWindow(BOOL bShow, UINT nStatus);
 };

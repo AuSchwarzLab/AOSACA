@@ -103,6 +103,7 @@ public:
 	short	CYCLES_BELOW_SETCENTROIDNO;
 	double	INT_GAIN;
 	short	MODES_TO_ZERO;
+	double	DM_SETTLE_MS;		// wait after each DM update before the next WFS frame
 
 	// Application runtime parameters
 	HANDLE		g_ehCamLive;			// event to trigger conitnuous frame capture
@@ -410,6 +411,9 @@ public:
 			INT_GAIN = _tstof(temp);
 			::GetPrivateProfileString(_T("LoopParams"), _T("MODES_TO_ZERO"), _T(""), temp, 40, g_stAppParamsFile);
 			MODES_TO_ZERO = (short)_tstoi(temp);
+			// 20 ms if missing, the value used before it was configurable
+			::GetPrivateProfileString(_T("LoopParams"), _T("DM_SETTLE_MS"), _T("20"), temp, 40, g_stAppParamsFile);
+			DM_SETTLE_MS = _tstof(temp);
 
 		}
 		else 
@@ -452,6 +456,7 @@ public:
 			CYCLES_BELOW_SETCENTROIDNO = 30;
 			INT_GAIN = 0.2;
 			MODES_TO_ZERO = 0;
+			DM_SETTLE_MS = 20.;
 		}		
 	};
 
@@ -520,6 +525,8 @@ public:
 			::WritePrivateProfileString(_T("LoopParams"), _T("INT_GAIN"), temp, g_stAppParamsFile);
 			temp.Format(L"%d", MODES_TO_ZERO);
 			::WritePrivateProfileString(_T("LoopParams"), _T("MODES_TO_ZERO"), temp, g_stAppParamsFile);
+			temp.Format(L"%.1f", DM_SETTLE_MS);
+			::WritePrivateProfileString(_T("LoopParams"), _T("DM_SETTLE_MS"), temp, g_stAppParamsFile);
 		}
 		else
 		{ 
@@ -592,6 +599,27 @@ public:
 			g_stAppErrBuff.Empty();
 			g_stAppErrBuff.Format(_T("Bias file %s contained %u entries, expected %d."), filename, i, NUMACTS);
 			ShowError(MB_ICONWARNING);
+		}
+	}
+
+	// Waits ms milliseconds with sub-millisecond accuracy. Sleep / WaitForSingleObject alone are
+	// limited by the timer resolution (set to 1 ms in CAOSACAApp, Windows default 15.6 ms),
+	// so this sleeps in 1 ms steps and spins for the last 2 ms.
+	void PreciseWaitMs(double ms)
+	{
+		LARGE_INTEGER start, now;
+		QueryPerformanceCounter(&start);
+		const double ticksPerMs = double(m_lnFreq) / 1000.;
+		for (;;)
+		{
+			QueryPerformanceCounter(&now);
+			double remaining = ms - double(now.QuadPart - start.QuadPart) / ticksPerMs;
+			if (remaining <= 0.)
+				break;
+			if (remaining > 2.)
+				Sleep(1);
+			else
+				YieldProcessor();
 		}
 	}
 

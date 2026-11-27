@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "AOSACA.h"
 #include "AOSACADlg.h"
+#include <MMSystem.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -119,7 +120,10 @@ BOOL CAOSACAApp::InitInstance()
 		g_optcalc->SetDMBias();
 		
 
+		// 1 ms timer resolution (default 15.6 ms), needed for accurate DM settle waits
+		timeBeginPeriod(1);
 		INT_PTR nResponse = dlg.DoModal();
+		timeEndPeriod(1);
 		if (nResponse == IDOK)
 		{
 				// TODO: Place code here to handle when the dialog is
