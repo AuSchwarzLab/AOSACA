@@ -19,8 +19,6 @@ CCamera_IDS::CCamera_IDS(CAOSACADlg* parent)
 	m_pParent = parent;
 	m_pImgBuff = NULL;
 	m_pBkgndBuff = NULL;
-	m_tTrigger.QuadPart = m_tTriggered.QuadPart = m_tBuffer.QuadPart = 0;
-	m_tFrameTrigger.QuadPart = m_tFrameTriggered.QuadPart = m_tFrameBuffer.QuadPart = m_tFrameDone.QuadPart = 0;
 
 	try {
 		// Initialize library
@@ -445,11 +443,8 @@ void CCamera_IDS::SubtractBackground(void)
 void CCamera_IDS::CatchFrame(void)
 {
 	// trigger frame acquisition
-	QueryPerformanceCounter(&m_tTrigger);
 	m_pNodeMapRemoteDevice->FindNode<peak::core::nodes::CommandNode>("TriggerSoftware")->Execute();
-	QueryPerformanceCounter(&m_tTriggered);
 	auto finishedBuffer = m_pDataStream->WaitForFinishedBuffer(100);
-	QueryPerformanceCounter(&m_tBuffer);
 
 	if (finishedBuffer && finishedBuffer->HasImage())
 	{
@@ -553,10 +548,6 @@ DWORD WINAPI CCamera_IDS::CamThread(LPVOID pParam)
 			{
 				parent->SubtractBackground();
 			}
-			parent->m_tFrameTrigger = parent->m_tTrigger;
-			parent->m_tFrameTriggered = parent->m_tTriggered;
-			parent->m_tFrameBuffer = parent->m_tBuffer;
-			QueryPerformanceCounter(&parent->m_tFrameDone);
 			SetEvent(g_AOSACAParams->g_ehCamNewFrame);
 			//	m_Logfile<<LPCTSTR(g_AOSACAParams->GetTimeStamp())<<"DSnapT\n";
 			break;

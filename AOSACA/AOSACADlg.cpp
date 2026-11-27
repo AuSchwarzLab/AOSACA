@@ -1259,7 +1259,6 @@ void CAOSACADlg::StartCLoopThread()
 	g_AOSACAParams->g_bCloseLoopThread = true;
 	g_AOSACAParams->g_bControlON?Initialize_CLoop():0;
 	g_optcalc->set_CloopFlag(true);
-	g_dmaothread->m_bTimingReset = true;	// new loop timing log
 	ResetEvent(g_AOSACAParams->g_ehCamNewFrame);
 	// Update AOSACA Menu
 	m_bMenuFlags[0] = false; // save image
@@ -1285,7 +1284,6 @@ void CAOSACADlg::StopCLoopThread()
 		ResetEvent(g_AOSACAParams->g_ehCLoopThread);
 		::WaitForSingleObject(waitEvent, g_AOSACAParams->EXPOSURE_MS<<5);
 		g_AOSACAParams->g_bCloseLoopThread = false;
-		g_dmaothread->SaveLoopTiming();
 		g_AOSACAParams->g_bSubstractBkGnd = false;
 		// Update AOSACA Menu
 		m_bMenuFlags[0] = true; // save image

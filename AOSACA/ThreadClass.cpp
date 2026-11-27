@@ -25,76 +25,10 @@ IMPLEMENT_DYNCREATE(CThreadClass, CWinThread)
 CThreadClass::CThreadClass()
 {
 	thread = NULL;
-	m_tFrameReady.QuadPart = 0;
-	m_tFrameTrigger.QuadPart = 0;
-	m_bTimingReset = false;
-	m_pTiming = new LoopTimingRecord[LOOP_TIMING_MAX];
-	m_nTiming = 0;
-	InitializeCriticalSection(&m_csTiming);
 }
 
 CThreadClass::~CThreadClass()
 {
-	delete [] m_pTiming;
-	DeleteCriticalSection(&m_csTiming);
-}
-
-void CThreadClass::AddLoopTiming(const LoopTimingRecord &rec)
-{
-	if (!g_AOSACAParams->LOOP_TIMING_LOG)
-		return;
-	EnterCriticalSection(&m_csTiming);
-	if (m_bTimingReset)
-	{
-		m_nTiming = 0;
-		m_bTimingReset = false;
-	}
-	bool full = false;
-	if (m_nTiming < LOOP_TIMING_MAX)
-	{
-		m_pTiming[m_nTiming++] = rec;
-		full = (m_nTiming == LOOP_TIMING_MAX);
-	}
-	LeaveCriticalSection(&m_csTiming);
-	if (full)
-		SaveLoopTiming();
-}
-
-// Writes the collected iterations to measurements\loop_timing_<date>.csv and clears the log
-void CThreadClass::SaveLoopTiming()
-{
-	EnterCriticalSection(&m_csTiming);
-	if (m_nTiming > 0)
-	{
-		CString folder = g_AOSACAParams->g_stAppHomePath + _T("measurements\\");
-		CreateDirectory(folder, NULL);
-		SYSTEMTIME st;
-		GetLocalTime(&st);
-		CString filename;
-		filename.Format(_T("%sloop_timing_%04d-%02d-%02d_%02d-%02d-%02d.csv"), (LPCTSTR)folder,
-			st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-		FILE *fp = NULL;
-		_tfopen_s(&fp, filename, _T("w"));
-		if (fp)
-		{
-			fprintf(fp, "# AOSACA loop timing, all times in ms\n");
-			fprintf(fp, "# exposure_ms = %d\n", g_AOSACAParams->EXPOSURE_MS);
-			fprintf(fp, "# stale = 1: frame was triggered before the last DM update, -1: no DM update yet / loop open\n");
-			fprintf(fp, "# cam_trigger: trigger command, cam_exposure: trigger -> finished buffer, cam_copy: copy + background\n");
-			fprintf(fp, "iteration,loop_closed,frame_wait,frame_age,stale,cam_trigger,cam_exposure,cam_copy,"
-				"centroids,dm,settle,opt_perform,gui,total\n");
-			for (int i = 0; i < m_nTiming; i++)
-			{
-				const LoopTimingRecord &r = m_pTiming[i];
-				fprintf(fp, "%d,%d,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", i, r.loopClosed ? 1 : 0,
-					r.frameWait, r.frameAge, r.stale, r.camTrigger, r.camExposure, r.camCopy,
-					r.centroids, r.dm, r.settle, r.optPerform, r.gui, r.total);
-			}
-			fclose(fp);
-		}
-		m_nTiming = 0;
-	}
-	LeaveCriticalSection(&m_csTiming);
 }
 
 BOOL CThreadClass::InitInstance(CAOSACADlg *parent)
@@ -132,11 +66,6 @@ END_MESSAGE_MAP()
 bool CThreadClass::InfMatrixSteps()
 {		
 	::WaitForSingleObject(g_AOSACAParams->g_ehCamNewFrame, INFINITE);
-	QueryPerformanceCounter(&m_tFrameReady);
-	m_tFrameTrigger = g_camera->m_tFrameTrigger;
-	m_tFrameTriggered = g_camera->m_tFrameTriggered;
-	m_tFrameBuffer = g_camera->m_tFrameBuffer;
-	m_tFrameDone = g_camera->m_tFrameDone;
 
 	if(!m_pParent->Steps_in_finding_Centroids() && (g_AOSACAParams->g_bPokeMatGeneration || g_AOSACAParams->g_bControlON)) 
 		return false;
@@ -159,19 +88,9 @@ void SaveSlopesToFile(const std::string& filename, double* slopes, int length)
 	ofs.close();
 }
 
-// QueryPerformanceCounter ticks to ms
-static double TicksToMs(LONGLONG ticks)
-{
-	return double(ticks) * 1000. / double(g_AOSACAParams->m_lnFreq);
-}
-
 UINT Run_DMAOLoop(LPVOID pParam)
 {
 	CThreadClass *parent = (CThreadClass *)pParam;
-	LARGE_INTEGER tCentroids, tDM, tSettle, tOpt, tEnd;
-	LARGE_INTEGER tLastDM;	// last DM update in closed loop, for the stale frame check
-	tLastDM.QuadPart = 0;
-	CThreadClass::LoopTimingRecord timing;
 	long cent_unmatch = 0;
 	double telapse = 0.;
 	CString text;
@@ -352,46 +271,24 @@ UINT Run_DMAOLoop(LPVOID pParam)
 		case WAIT_OBJECT_0+1: // Closed loop 				
 			QueryPerformanceCounter(&time1);
 			if(parent->InfMatrixSteps() && g_AOSACAParams->g_bCloseLoopThread)
-			{
-				QueryPerformanceCounter(&tCentroids);
-				timing.loopClosed = g_AOSACAParams->g_bControlON;
-				timing.frameWait = TicksToMs(parent->m_tFrameReady.QuadPart - time1.QuadPart);
-				timing.frameAge = TicksToMs(parent->m_tFrameReady.QuadPart - parent->m_tFrameTrigger.QuadPart);
-				timing.stale = (g_AOSACAParams->g_bControlON && tLastDM.QuadPart != 0) ?
-					(parent->m_tFrameTrigger.QuadPart < tLastDM.QuadPart ? 1 : 0) : -1;
-				timing.camTrigger = TicksToMs(parent->m_tFrameTriggered.QuadPart - parent->m_tFrameTrigger.QuadPart);
-				timing.camExposure = TicksToMs(parent->m_tFrameBuffer.QuadPart - parent->m_tFrameTriggered.QuadPart);
-				timing.camCopy = TicksToMs(parent->m_tFrameDone.QuadPart - parent->m_tFrameBuffer.QuadPart);
-				timing.centroids = TicksToMs(tCentroids.QuadPart - parent->m_tFrameReady.QuadPart);
-
+			{			
 				if ((cent_unmatch > g_AOSACAParams->CYCLES_BELOW_SETCENTROIDNO && g_AOSACAParams->g_bControlON) || g_AOSACAParams->g_bResetMirror)
 					(parent->m_pParent)->Initialize_CLoop();
 				cent_unmatch = -1;
 
 				//(parent->m_pParent)->Opt_Perform(); // step 5  //this code should run first before calculating voltage for Zernike control
 				if (g_AOSACAParams->g_bControlON)
-				{
-					g_optcalc->Compute_Voltages();
+				{			
+					g_optcalc->Compute_Voltages();								
 					g_optcalc->Send_Voltages(COMP_BIT);
-					QueryPerformanceCounter(&tDM);
-					tLastDM = tDM;
 					::WaitForSingleObject(WaitEvent, waitTimeCL);
-					QueryPerformanceCounter(&tSettle);
 					// Update the wavefront correction image
-					g_AOSACAParams->g_bUpdateDMVMap = true;
-				}
-				else
-				{
-					tLastDM.QuadPart = 0;
-					QueryPerformanceCounter(&tDM);
-					tSettle = tDM;
-				}
+					g_AOSACAParams->g_bUpdateDMVMap = true;						
+				}	
 				SetEvent(g_AOSACAParams->g_ehCamSnap);
-				// Updating the WFS image(incl.Centroids), wave map, psf, slope vectors and DM map
 				// computes the analysis and requests a display update, never waits for the GUI
 				(parent->m_pParent)->Opt_Perform(); // step 5
 				g_wflogger->AddFrame();		// only queues the data, returns at once if not logging
-				QueryPerformanceCounter(&tOpt);
 				// Update Frequency
 				QueryPerformanceCounter(&time2);
 				double dt = double(time2.QuadPart - time1.QuadPart);
@@ -406,17 +303,8 @@ UINT Run_DMAOLoop(LPVOID pParam)
 					avgDt += elapsedTimes[i];
 				avgDt /= count;
 
-				// Convert to frequency
-				// shown by the GUI thread with the next display update
+				// Convert to frequency, shown by the GUI thread with the next display update
 				(parent->m_pParent)->m_dLoopFreq = double(g_AOSACAParams->m_lnFreq) / avgDt;
-
-				QueryPerformanceCounter(&tEnd);
-				timing.dm = TicksToMs(tDM.QuadPart - tCentroids.QuadPart);
-				timing.settle = TicksToMs(tSettle.QuadPart - tDM.QuadPart);
-				timing.optPerform = TicksToMs(tOpt.QuadPart - tSettle.QuadPart);
-				timing.gui = TicksToMs(tEnd.QuadPart - tOpt.QuadPart);
-				timing.total = TicksToMs(tEnd.QuadPart - time1.QuadPart);
-				parent->AddLoopTiming(timing);
 			}
 			else if (g_AOSACAParams->g_bControlON)
 			{
