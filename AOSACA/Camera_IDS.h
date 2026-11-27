@@ -12,6 +12,7 @@ private:
     DWORD       thdid_handle;
     HANDLE      thd_handle;
     long        m_nFrameSizeInBytes;
+    LARGE_INTEGER m_tTrigger;   // time of the last software trigger
 
     BYTE *m_pImgBuff;
     BYTE *m_pBkgndBuff;
@@ -47,5 +48,7 @@ public:
     bool UpdateCameraGain(void);
     void SubtractBackground(void);
     BOOL SaveImage(CStringA filename, bool bkgnd = false);
+
+    LARGE_INTEGER m_tFrameTrigger;  // trigger time of the snapshot frame last signalled with g_ehCamNewFrame
 };
 

@@ -103,6 +103,7 @@ public:
 	short	CYCLES_BELOW_SETCENTROIDNO;
 	double	INT_GAIN;
 	short	MODES_TO_ZERO;
+	bool	LOOP_TIMING_LOG;	// write per iteration timing of the AO loop to measurements\ (ini only, not saved)
 
 	// Application runtime parameters
 	HANDLE		g_ehCamLive;			// event to trigger conitnuous frame capture
@@ -410,6 +411,7 @@ public:
 			INT_GAIN = _tstof(temp);
 			::GetPrivateProfileString(_T("LoopParams"), _T("MODES_TO_ZERO"), _T(""), temp, 40, g_stAppParamsFile);
 			MODES_TO_ZERO = (short)_tstoi(temp);
+			LOOP_TIMING_LOG = ::GetPrivateProfileInt(_T("LoopParams"), _T("LOOP_TIMING_LOG"), 0, g_stAppParamsFile) != 0;
 
 		}
 		else 
@@ -452,6 +454,7 @@ public:
 			CYCLES_BELOW_SETCENTROIDNO = 30;
 			INT_GAIN = 0.2;
 			MODES_TO_ZERO = 0;
+			LOOP_TIMING_LOG = false;
 		}		
 	};
 
