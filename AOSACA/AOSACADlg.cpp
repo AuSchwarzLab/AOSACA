@@ -709,7 +709,8 @@ void CAOSACADlg::Opt_Perform()
 	{
 		g_wfsimg->m_bDrawCentroids = g_AOSACAParams->g_bDrawCentroids;
 		g_wfsimg->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
-		SetEvent(g_AOSACAParams->g_ehCamSnap);
+		// no camera trigger here: the AO loop triggers the next frame once after the DM has settled,
+		// a second trigger made the loop use a frame taken before the last DM update
 	}
 
 	// Compute the zernikes
