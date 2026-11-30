@@ -69,7 +69,7 @@ CAOSACADlg::CAOSACADlg(CWnd* pParent /*=NULL*/)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 	m_dLoopFreq = 0.;
-	m_lLoopDisplayPending = 0;
+	m_lLoopDisplayPending = LOOP_DISPLAY_FREE;
 	m_bDMSettleLive = false;
 
 	g_AOSACAParams	= NULL;
@@ -109,6 +109,7 @@ BEGIN_MESSAGE_MAP(CAOSACADlg, CDialogEx)
 	ON_WM_QUERYDRAGICON()
 	ON_WM_CLOSE()
 	ON_WM_ERASEBKGND()
+	ON_WM_TIMER()
 	ON_COMMAND(ID_FILE_SAVEIMAGE, &CAOSACADlg::OnFileSaveimage)
 	ON_COMMAND(ID_FILE_EXIT, &CAOSACADlg::OnFileExit)
 	ON_COMMAND(ID_EDIT_UPDATEPUPILCENTER, &CAOSACADlg::OnEditUpdatepupilcenter)
@@ -336,6 +337,7 @@ BOOL CAOSACADlg::OnInitDialog()
 	g_AOSACAParams->g_bDrawCentroids = true;
 	::AllowSetForegroundWindow(ASFW_ANY);
 	m_Statusbar.Create(WS_CHILD | WS_VISIBLE | CCS_BOTTOM | SBARS_SIZEGRIP, CRect(0, 0, 0, 0), this, IDS_STATUSBAR);
+	SetTimer(LOOP_DISPLAY_TIMER_ID, LOOP_DISPLAY_PERIOD_MS, NULL);
 
 	SetEvent(g_AOSACAParams->g_ehCamLive);
 
@@ -352,21 +354,6 @@ LRESULT CAOSACADlg::OnUpdateWindow(WPARAM wParam, LPARAM lParam)
 		break;
 	case UPDATE_WFSIMG_WINDOW:
 		g_wfsimg->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
-		break;
-	case UPDATE_LOOP_DISPLAY:	// requested by the AO thread in RequestLoopDisplay
-		{
-			g_wfsimg->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_LOOP_FRAME);
-			UpdateAnalysisWindows();
-			Update_Displays();
-			SetDlgItemInt(IDE_NUMCENTROIDS, g_centroids->GetCentroidCount());
-			if (g_AOSACAParams->g_bCloseLoopThread)
-			{
-				CString text;
-				text.Format(_T("%2.1f"), (double)m_dLoopFreq);
-				SetDlgItemText(IDE_FREQUENCY, text);
-			}
-			InterlockedExchange(&m_lLoopDisplayPending, 0);	// ready for the next update
-		}
 		break;
 	case UPDATE_DMVMAP_WINDOW:
 		g_dmmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
@@ -515,6 +502,7 @@ void CAOSACADlg::OnClose()
 		}
 		g_dmaothread->ExitInstance();
 	}
+	KillTimer(LOOP_DISPLAY_TIMER_ID);	// the display timer uses the windows deleted below
 	delete g_dmaothread;
 	delete g_wflogger;	// stops logging and closes the file
 	g_wflogger = NULL;
@@ -761,28 +749,49 @@ void CAOSACADlg::Opt_Perform()
 		RequestLoopDisplay();
 }
 
-// Posts redraws to the analysis windows (GUI thread)
+// Redraws the analysis windows (GUI thread, returns when they are drawn)
 void CAOSACADlg::UpdateAnalysisWindows()
 {
 	// Drawing the Wave Map
 	if(g_wfmap->m_BUpdate)
-		g_wfmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+		g_wfmap->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 
 	if (!g_AOSACAParams->g_bPokeMatGeneration)
 	{
 		// Drawing the PSF
 		if(g_psfmap->m_BUpdate)
-			g_psfmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+			g_psfmap->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 		// Drawing the slope vectors
 		if(g_svmap->m_BUpdate)
-			g_svmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+			g_svmap->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 		// Check if the window is visible
 		if(g_rtplot->m_BUpdate)// g_AOSACAParams->g_bControlON &&
-			g_rtplot->PostMessageW(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+			g_rtplot->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
 	}
 	// Refresh the Wavefront Correction Image to reflect new voltages
 	if (g_AOSACAParams->g_bUpdateDMVMap && g_dmmap->m_BUpdate)
-	g_dmmap->PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+	g_dmmap->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_WINDOW);
+}
+
+// Display of the AO loop: draws the frame stored by RequestLoopDisplay, if there is a new one.
+// Timer messages are only handled when no input is waiting, so drawing never blocks the GUI.
+void CAOSACADlg::OnTimer(UINT_PTR nIDEvent)
+{
+	if (nIDEvent == LOOP_DISPLAY_TIMER_ID && m_lLoopDisplayPending == LOOP_DISPLAY_READY)
+	{
+		g_wfsimg->SendMessage(WM_UPDATE_WINDOW, 0, UPDATE_LOOP_FRAME);
+		UpdateAnalysisWindows();
+		Update_Displays();
+		SetDlgItemInt(IDE_NUMCENTROIDS, g_centroids->GetCentroidCount());
+		if (g_AOSACAParams->g_bCloseLoopThread)
+		{
+			CString text;
+			text.Format(_T("%2.1f"), (double)m_dLoopFreq);
+			SetDlgItemText(IDE_FREQUENCY, text);
+		}
+		InterlockedExchange(&m_lLoopDisplayPending, LOOP_DISPLAY_FREE);	// ready for the next frame
+	}
+	CDialogEx::OnTimer(nIDEvent);
 }
 
 bool CAOSACADlg::IsUIThread()
@@ -790,16 +799,15 @@ bool CAOSACADlg::IsUIThread()
 	return ::GetCurrentThreadId() == ::GetWindowThreadProcessId(m_hWnd, NULL);
 }
 
-// Called by the AO thread after a processed frame. Hands the frame to the WFS window and posts
-// one display update to the GUI thread. If the previous update is not drawn yet, this frame is
-// not displayed, so the AO loop never waits for the GUI.
+// Called by the AO thread after a processed frame. Hands the frame to the WFS window for the
+// display timer (OnTimer). If the previous frame is not drawn yet, this frame is not displayed,
+// so the AO loop never waits for the GUI.
 void CAOSACADlg::RequestLoopDisplay()
 {
-	if (InterlockedCompareExchange(&m_lLoopDisplayPending, 1, 0) != 0)
+	if (InterlockedCompareExchange(&m_lLoopDisplayPending, LOOP_DISPLAY_COPYING, LOOP_DISPLAY_FREE) != LOOP_DISPLAY_FREE)
 		return;
 	g_wfsimg->SetLoopFrame(g_AOSACAParams->g_pLocalImgBuff, g_AOSACAParams->g_bDrawCentroids);
-	if (!PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_LOOP_DISPLAY))
-		InterlockedExchange(&m_lLoopDisplayPending, 0);	// not posted, try again with the next frame
+	InterlockedExchange(&m_lLoopDisplayPending, LOOP_DISPLAY_READY);
 }
 
 void CAOSACADlg::Update_Displays()

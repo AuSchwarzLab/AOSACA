@@ -9,6 +9,8 @@
 
 #define MAIN_WINDOW_WIDTH	1290
 #define MAIN_WINDOW_HEIGHT	970
+#define LOOP_DISPLAY_TIMER_ID	1
+#define LOOP_DISPLAY_PERIOD_MS	50	// max. display rate of the AO loop (20 Hz)
 
 
 enum mouse_mode_enum {MOUSE_NORMAL=0,	// 0 for doing nothing
@@ -53,7 +55,8 @@ public:
 	volatile double	m_dLoopFreq;	// loop rate in Hz, set by the AO thread
 
 private:
-	volatile LONG	m_lLoopDisplayPending;	// 1 while a requested display update is not finished
+	enum { LOOP_DISPLAY_FREE, LOOP_DISPLAY_COPYING, LOOP_DISPLAY_READY };	// m_lLoopDisplayPending
+	volatile LONG	m_lLoopDisplayPending;	// state of the frame handed over for the display timer
 	bool	m_bDMSettleLive;	// camera was in live mode before the DM settling measurement
 	void	UpdateAnalysisWindows();
 
@@ -104,6 +107,7 @@ public:
 	afx_msg void OnHelpAboutaosaca();
 	afx_msg void OnToolsSavemirrorshape();
 	afx_msg void OnToolsMeasuredmsettling();
+	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	virtual BOOL DestroyWindow();
 	afx_msg void OnShowWindow(BOOL bShow, UINT nStatus);
 };
