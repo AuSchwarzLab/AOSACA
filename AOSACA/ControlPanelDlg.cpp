@@ -266,7 +266,13 @@ BOOL CControlPanelDlg::OnInitDialog()
 
 	m_eCamExp.SetValidation(MYEDIT_INTEGER, g_AOSACAParams->EXPOSURE_MS, 1, 180, 3, -1, false);
 	m_eCamGain.SetValidation(MYEDIT_INTEGER, g_AOSACAParams->CAMGAIN_DB, 0, 20, 2, -1, false);
-	m_eCentThreshold.SetValidation(MYEDIT_INTEGER, g_AOSACAParams->THRESHOLD, 1, 255, 3, -1, false);
+	if (g_AOSACAParams->CENTROID_METHOD == 1)	// threshold in % of the spot peak
+	{
+		SetDlgItemText(IDL_CONTROL_ANALYSIS_THRESHOLD, _T("Thr. [%]"));
+		m_eCentThreshold.SetValidation(MYEDIT_INTEGER, g_AOSACAParams->THRESHOLD_PERCENT, 1, 99, 2, -1, false);
+	}
+	else
+		m_eCentThreshold.SetValidation(MYEDIT_INTEGER, g_AOSACAParams->THRESHOLD, 1, 255, 3, -1, false);
 	m_eMinCent.SetValidation(MYEDIT_INTEGER, m_MinCent, 0, 0, 3, false) ;
 	m_eIntGain.SetValidation(MYEDIT_DOUBLE, m_IntGain, 0, 1, 1, 2, false);
 	text.Format(L"%3.2f", m_IntGain);
@@ -358,7 +364,7 @@ void CControlPanelDlg::OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar
 			g_camera->UpdateCameraGain();
 			break;
 		case IDS_CONTROL_ANALYSIS_THRESHOLD:
-			g_AOSACAParams->THRESHOLD = (short)(m_eCentThreshold.UpdateValue(direction, 1));			
+			g_AOSACAParams->CentroidThreshold() = (short)(m_eCentThreshold.UpdateValue(direction, 1));
 			break;
 		case IDS_CONTROL_CLOOPPARAMS_MINCENT:
 			m_MinCent = (short)(m_eMinCent.UpdateValue(direction, 1));
@@ -1021,7 +1027,7 @@ BOOL CControlPanelDlg::PreTranslateMessage(MSG* pMsg)
 				else if (pWnd == &m_eCentThreshold)
 				{
 					m_eCentThreshold.CheckValidity();
-					g_AOSACAParams->THRESHOLD = (short)(GetDlgItemInt(IDE_CONTROL_ANALYSIS_THRESHOLD,NULL, false));
+					g_AOSACAParams->CentroidThreshold() = (short)(GetDlgItemInt(IDE_CONTROL_ANALYSIS_THRESHOLD,NULL, false));
 				}
 				else if (pWnd == &m_eMinCent)
 				{

@@ -17,6 +17,7 @@ static char THIS_FILE[]=__FILE__;
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <algorithm>
 
 extern AOSACAParams	*g_AOSACAParams;
 //**********************************************************************************************************
@@ -769,8 +770,105 @@ void CCentroid::Estimate_Center(bool reset_user_center)
 	}
 }
 
+// Centre of gravity of max(I - thr, 0) in a size x size window at (x0, y0)
+static bool ThresholdedCoG(const unsigned char *img, int width, int x0, int y0, int size, double thr,
+	double &cx, double &cy, double &signal)
+{
+	double s = 0., sx = 0., sy = 0.;
+	for (int y = y0; y < y0 + size; y++)
+	{
+		const unsigned char *row = img + y * width;
+		for (int x = x0; x < x0 + size; x++)
+		{
+			double v = row[x] - thr;
+			if (v > 0.)
+			{
+				s += v;
+				sx += v * x;
+				sy += v * y;
+			}
+		}
+	}
+	if (s <= 0.)
+		return false;
+	cx = sx / s;
+	cy = sy / s;
+	signal = s;
+	return true;
+}
+
+// Median of v (v is reordered)
+static double Median(std::vector<double> &v)
+{
+	std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+	return v[v.size() / 2];
+}
+
+// Thresholded centre of gravity (CENTROID_METHOD = 1):
+// 1. ROI of SEARCHBOX_SIZE around the reference position
+// 2. background (median) and noise (MAD) from the ROI border pixels, peak in the ROI
+// 3. spot found if peak - background > SPOT_MIN_SNR * noise (and > SPOT_MIN_CONTRAST counts)
+// 4. threshold = background + THRESHOLD_PERCENT % of (peak - background)
+// 5. centre of gravity of max(I - threshold, 0) in the ROI, then once more in a window of the same
+//    size centred on that result, which removes the bias of a spot cut by the ROI edge
+// 6. the centroid must lie inside the ROI
+bool CCentroid::find_centroid_rel(int boxindex, unsigned char *imgbuf)
+{
+	static const double SPOT_MIN_SNR = 5.;
+	static const double SPOT_MIN_CONTRAST = 5.;	// counts, for images with almost no noise (background subtracted)
+	const int width = g_AOSACAParams->IMAGE_WIDTH_PIX, height = g_AOSACAParams->IMAGE_HEIGHT_PIX;
+	const int size = g_AOSACAParams->SEARCHBOX_SIZE;
+	const double refx = m_centroid_matrix->m_dRef_centersV[boxindex];
+	const double refy = m_centroid_matrix->m_dRef_centersV[boxindex + m_nTotalCentroids];
+	m_centroid_matrix->m_bFound[boxindex] = false;
+
+	int x0 = (int)floor(refx - size / 2. + 0.5), y0 = (int)floor(refy - size / 2. + 0.5);
+	if (x0 < 0 || y0 < 0 || x0 + size > width || y0 + size > height)
+		return false;
+
+	int peak = 0;
+	m_vBorder.clear();
+	for (int y = y0; y < y0 + size; y++)
+	{
+		const unsigned char *row = imgbuf + y * width;
+		for (int x = x0; x < x0 + size; x++)
+		{
+			peak = max(peak, (int)row[x]);
+			if (y == y0 || y == y0 + size - 1 || x == x0 || x == x0 + size - 1)
+				m_vBorder.push_back(row[x]);
+		}
+	}
+	double background = Median(m_vBorder);
+	for (size_t i = 0; i < m_vBorder.size(); i++)
+		m_vBorder[i] = fabs(m_vBorder[i] - background);
+	double noise = 1.4826 * Median(m_vBorder);	// MAD -> standard deviation
+	if (peak - background <= max(SPOT_MIN_SNR * noise, SPOT_MIN_CONTRAST))
+		return false;
+	double threshold = background + g_AOSACAParams->THRESHOLD_PERCENT / 100. * (peak - background);
+
+	double cx, cy, signal;
+	if (!ThresholdedCoG(imgbuf, width, x0, y0, size, threshold, cx, cy, signal))
+		return false;
+	x0 = min(max((int)floor(cx - size / 2. + 0.5), 0), width - size);
+	y0 = min(max((int)floor(cy - size / 2. + 0.5), 0), height - size);
+	if (!ThresholdedCoG(imgbuf, width, x0, y0, size, threshold, cx, cy, signal))
+		return false;
+	if (fabs(cx - refx) > size / 2. || fabs(cy - refy) > size / 2.)
+		return false;
+
+	m_centroid_matrix->m_dCentroidV[boxindex] = cx;
+	m_centroid_matrix->m_dCentroidV[boxindex + m_nTotalCentroids] = cy;
+	m_centroid_matrix->m_dAverageintensity[boxindex] = signal / (size * size);
+	m_centroid_matrix->m_sPeakintensity[boxindex] = (unsigned short)peak;
+	m_centroid_matrix->m_bFound[boxindex] = true;
+	return true;
+}
+
 bool CCentroid::find_centroid(int boxindex,unsigned char *imgbuf)
 {
+	if (g_AOSACAParams->CENTROID_METHOD == 1)
+		return find_centroid_rel(boxindex, imgbuf);
+
 	CDPoint center;
 	short lengthx, lengthy;
 	unsigned short peakint; 

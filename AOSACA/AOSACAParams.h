@@ -78,7 +78,9 @@ public:
 	CString SETUP_TYPE;   // "in-vivo" or "ex-vivo"
 	// User parameters;	
 	double	PUPIL_FIT_SIZE_MICRONS;
-	short	THRESHOLD;
+	short	THRESHOLD;			// old centroiding: absolute threshold in counts
+	short	CENTROID_METHOD;	// 0: old centroiding, 1: thresholded centre of gravity (CCentroid::find_centroid_rel)
+	short	THRESHOLD_PERCENT;	// method 1: threshold in % of the spot peak above background
 	short	SEARCHBOX_SIZE;
 	short	CENT_MAX_PASS1;
 	short	CENT_MAX_PASS2;
@@ -364,6 +366,8 @@ public:
 			PUPIL_FIT_SIZE_MICRONS = _tstof(temp);
 			::GetPrivateProfileString(_T("UserParams"), _T("THRESHOLD"), _T(""), temp, 40, g_stAppParamsFile);
 			THRESHOLD = (short)_tstoi(temp);
+			CENTROID_METHOD = (short)::GetPrivateProfileInt(_T("UserParams"), _T("CENTROID_METHOD"), 0, g_stAppParamsFile);
+			THRESHOLD_PERCENT = (short)::GetPrivateProfileInt(_T("UserParams"), _T("THRESHOLD_PERCENT"), 25, g_stAppParamsFile);
 			::GetPrivateProfileString(_T("UserParams"), _T("SEARCHBOX_SIZE"), _T(""), temp, 40, g_stAppParamsFile);
 			SEARCHBOX_SIZE = (short)_tstoi(temp);
 			::GetPrivateProfileString(_T("UserParams"), _T("CENT_MAX_PASS1"), _T(""), temp, 40, g_stAppParamsFile);
@@ -432,6 +436,8 @@ public:
 			// User parameters;	
 			PUPIL_FIT_SIZE_MICRONS = 7200.;
 			THRESHOLD = 30;
+			CENTROID_METHOD = 0;
+			THRESHOLD_PERCENT = 25;
 			SEARCHBOX_SIZE = 20;
 			CENT_MAX_PASS1 = 21;
 			CENT_MAX_PASS2 = 17;
@@ -490,6 +496,10 @@ public:
 			::WritePrivateProfileString(_T("UserParams"), _T("PUPIL_FIT_SIZE_MICRONS"), temp, g_stAppParamsFile);
 			temp.Format(L"%d", THRESHOLD);
 			::WritePrivateProfileString(_T("UserParams"), _T("THRESHOLD"), temp, g_stAppParamsFile);
+			temp.Format(L"%d", CENTROID_METHOD);
+			::WritePrivateProfileString(_T("UserParams"), _T("CENTROID_METHOD"), temp, g_stAppParamsFile);
+			temp.Format(L"%d", THRESHOLD_PERCENT);
+			::WritePrivateProfileString(_T("UserParams"), _T("THRESHOLD_PERCENT"), temp, g_stAppParamsFile);
 			temp.Format(L"%d", SEARCHBOX_SIZE);
 			::WritePrivateProfileString(_T("UserParams"), _T("SEARCHBOX_SIZE"), temp, g_stAppParamsFile);
 			temp.Format(L"%d", CENT_MAX_PASS1);
@@ -621,6 +631,12 @@ public:
 			else
 				YieldProcessor();
 		}
+	}
+
+	// Centroid threshold of the selected method (GUI threshold field)
+	short &CentroidThreshold()
+	{
+		return CENTROID_METHOD == 1 ? THRESHOLD_PERCENT : THRESHOLD;
 	}
 
 	// Absolute path of a file in the utils folder

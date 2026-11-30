@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 
 #define MAX_TERM_NUMBER  65
 
@@ -170,7 +171,9 @@ private:
 	// Local operations
 	bool	max_in_box(CDPoint *pcenter, short lengthx, short lengthy, unsigned char *imgbuf, unsigned short *peak);
 	void	Reset_Master_Centroid();
-	bool	find_centroid(int boxindex, unsigned char *imgbuf); 
+	bool	find_centroid(int boxindex, unsigned char *imgbuf);
+	bool	find_centroid_rel(int boxindex, unsigned char *imgbuf);	// CENTROID_METHOD = 1
+	std::vector<double> m_vBorder;	// ROI border pixels in find_centroid_rel
 	double	centroid_of_max(CDPoint *pcenter, short lengthx, short lengthy, unsigned char *imgbuf, bool retVariance);
 	CDPoint compute2DPolygonCentroid(unsigned short cent_ind_x, unsigned short cent_ind_y); //temporary function for Wolf's WFS camera, must be removed once the camera is updated
 };
