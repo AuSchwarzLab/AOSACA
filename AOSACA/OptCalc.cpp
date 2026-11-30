@@ -241,11 +241,8 @@ int COptCalc::GetSize(opt_data_enum idex)
 
 void COptCalc::Init_Mahajan()
 {
-	//==================================================================
-	// Initialize some info variable to zero
-	//==================================================================
-	m_defocus = m_cylinder = m_axis = m_strehl_ratio = 0.0;
-	
+	// m_defocus, m_cylinder, m_axis and m_strehl_ratio are not reset here: the GUI thread reads
+	// them while the AO thread computes, they are set once when their computation is done
 	Initialize_Zernike_Coeffs ();
 
 	m_c3_old = c[3];// make a copy of astigmatism term
@@ -299,19 +296,20 @@ CStringA COptCalc::Compute_Best_Spectacle_Correction(
 	else
 		Acoeff = -cm5 * 2 * sqrt(6.) / cos(2 * phi);
 	
-	m_axis = (1)*(180 * phi / PI);
+	double axis = (1)*(180 * phi / PI);
 
-//	m_axis = 90 + 180 * phi / PI; //original line 
-	
+//	m_axis = 90 + 180 * phi / PI; //original line
+
 	if (Acoeff <= 0.0) {
 		Acoeff = (-1) * Acoeff;
-		m_axis = m_axis - 90;
+		axis = axis - 90;
 	}
-	
+
 	// This fix ensures that the cylinder is always between 0 and 180 deg.
-	if (m_axis <= 0)
-		m_axis = m_axis + 180;
-	
+	if (axis <= 0)
+		axis = axis + 180;
+	m_axis = axis;
+
 	Dcoeff = cm4 * 2 * sqrt(3.) - Acoeff / 2;
 	
 	m_cylinder = 2 * Acoeff / ( pow((m_pupil_size_zernike / (2000.*1000.)),2.));
@@ -445,13 +443,14 @@ double COptCalc::Compute_PSF_MTF(double* psfDst)
 	}
 	
 	// Compute Strehl Ratio. This is the maximum intensity value of PSF
-	m_strehl_ratio = 0.0;
+	double strehl = 0.0;
 	for (i = 0; i < size; i++) {
 		for (j = 0; j < size; j++) {
-			if (d_PSF->data[i * size + j] > m_strehl_ratio)
-				m_strehl_ratio = d_PSF->data[i * size + j];
+			if (d_PSF->data[i * size + j] > strehl)
+				strehl = d_PSF->data[i * size + j];
 		}
 	}
+	m_strehl_ratio = strehl;	// set once, read by the GUI thread
 
 	memcpy(psfDst, d_PSF->data, size * size * sizeof(double));
 
@@ -1169,9 +1168,8 @@ double COptCalc::Compute_RMS(double induced_defocus)
 		else
 			rms += c[loopvar] * c[loopvar];
 	}
-    m_rms = sqrt(rms);
-
-	return m_rms;
+	// not stored in m_rms: the displayed RMS is set by Compute_RMS_Southwell
+	return sqrt(rms);
 }
 
 //*************************************************************************************************
@@ -1184,10 +1182,10 @@ CStringA COptCalc::Compute_RMSZernikesVoltages(double induced_defocus,double pup
 	CStringA cstrLog;
 
 	induced_defocus = Diopters_to_Microns(induced_defocus,pup_fit_size);
-	Compute_RMS(induced_defocus);
+	double rms = Compute_RMS(induced_defocus);
 
 	pupil= g_AOSACAParams->PUPIL_FIT_SIZE_MICRONS;
-    cstrLog.Format("%4.2f\n%4.4f\n%1.3f\n",pupil,m_rms,m_defocus);
+    cstrLog.Format("%4.2f\n%4.4f\n%1.3f\n",pupil,rms,m_defocus);
 	// Writing zernikes to log buffer
 	for(loopvar=0;loopvar <= MAX_TERM_NUMBER ;loopvar++)
 	{  
