@@ -33,6 +33,7 @@ CWFSImageDlg::CWFSImageDlg(CWnd* pParent /*=NULL*/)
 	m_bUseLoopFrame = false;
 	m_bLoopDrawCentroids = false;
 	m_sLoopGeoInd = -1;
+	m_pShownImage = NULL;
 }
 
 void CWFSImageDlg::SetLoopFrame(const BYTE *img, bool drawCentroids)
@@ -171,6 +172,7 @@ void CWFSImageDlg::OnPaint()
 		else
 			pImg = g_AOSACAParams->g_pLocalImgBuff;
 		memcpy(pCurRowPixel, pImg, DIBSecWidth * DIBSecHeight);
+		m_pShownImage = pImg;
 
 		imagedisp->DrawImage(offscreenBitmap, 0, 0, DIBSecWidth, DIBSecHeight);
 

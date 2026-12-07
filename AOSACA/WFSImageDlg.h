@@ -28,6 +28,8 @@ public:
 	// AO thread: copy frame and centroids for the next UPDATE_LOOP_FRAME paint.
 	// Only called while no loop frame paint is pending (see CAOSACADlg::RequestLoopDisplay).
 	void		SetLoopFrame(const BYTE *img, bool drawCentroids);
+	// Image drawn by the last paint (valid until the next frame is drawn), used by the spot intensity map
+	const BYTE*	GetShownImage() { return m_pShownImage; }
 
 private:
 	CAOSACADlg	*m_pParent;
@@ -45,6 +47,7 @@ private:
 	std::vector<unsigned char>	m_vLoopFound;
 	std::vector<unsigned char>	m_vLoopUse;
 	short		m_sLoopGeoInd;
+	const BYTE*	m_pShownImage;
 	short		m_slx;
 	short		m_sly;
 	HBITMAP		hbm;

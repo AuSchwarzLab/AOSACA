@@ -119,6 +119,7 @@ BEGIN_MESSAGE_MAP(CAOSACADlg, CDialogEx)
 	ON_COMMAND(ID_TOOLS_TESTDMACTUATORS, &CAOSACADlg::OnToolsTestdmactuators)
 	ON_COMMAND(ID_VIEW_DRAWCENTROIDS, &CAOSACADlg::OnViewDrawcentroids)
 	ON_COMMAND(ID_VIEW_SLOPEVECTORMAP, &CAOSACADlg::OnViewSlopevectormap)
+	ON_COMMAND(ID_VIEW_SPOTINTENSITYMAP, &CAOSACADlg::OnViewSpotintensitymap)
 	ON_COMMAND(ID_VIEW_WAVEFRONTMAP, &CAOSACADlg::OnViewWavefrontmap)
 	ON_COMMAND(ID_VIEW_PSFMAP, &CAOSACADlg::OnViewPsfmap)
 	ON_COMMAND(ID_VIEW_DMMAP, &CAOSACADlg::OnViewDmmap)
@@ -1141,21 +1142,26 @@ void CAOSACADlg::OnViewDrawcentroids()
 
 void CAOSACADlg::OnViewSlopevectormap()
 {
-	// TODO: Add your command handler code here
-	CMenu* mmenu = GetMenu();
-	CMenu* submenu = mmenu->GetSubMenu(3);
-	UINT menuState = submenu->GetMenuState(ID_VIEW_SLOPEVECTORMAP,MF_BYCOMMAND);
-	ASSERT(menuState != 0xFFFFFFFF);
-	if (menuState & MF_CHECKED)
-	{
-		submenu->CheckMenuItem(ID_VIEW_SLOPEVECTORMAP, MF_UNCHECKED | MF_BYCOMMAND);
-		g_svmap->m_BUpdate = false;
-	}
-	else
-	{
-		submenu->CheckMenuItem(ID_VIEW_SLOPEVECTORMAP, MF_CHECKED | MF_BYCOMMAND);
-		g_svmap->m_BUpdate = true;
-	}
+	SetSlopeWindowView(ID_VIEW_SLOPEVECTORMAP);
+}
+
+void CAOSACADlg::OnViewSpotintensitymap()
+{
+	SetSlopeWindowView(ID_VIEW_SPOTINTENSITYMAP);
+}
+
+// The slope vector window shows either slope vectors or spot intensities, selected in the View menu.
+// Clicking the checked entry again turns the window updates off.
+void CAOSACADlg::SetSlopeWindowView(UINT menuID)
+{
+	CMenu* submenu = GetMenu()->GetSubMenu(3);
+	bool wasChecked = (submenu->GetMenuState(menuID, MF_BYCOMMAND) & MF_CHECKED) != 0;
+	submenu->CheckMenuItem(ID_VIEW_SLOPEVECTORMAP, MF_UNCHECKED | MF_BYCOMMAND);
+	submenu->CheckMenuItem(ID_VIEW_SPOTINTENSITYMAP, MF_UNCHECKED | MF_BYCOMMAND);
+	if (!wasChecked)
+		submenu->CheckMenuItem(menuID, MF_CHECKED | MF_BYCOMMAND);
+	g_svmap->m_bIntensityMap = (menuID == ID_VIEW_SPOTINTENSITYMAP);
+	g_svmap->m_BUpdate = !wasChecked;
 }
 
 

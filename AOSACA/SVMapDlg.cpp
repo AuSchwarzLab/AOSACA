@@ -5,6 +5,7 @@
 #include "AOSACA.h"
 #include "SVMapDlg.h"
 #include "afxdialogex.h"
+#include <algorithm>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -12,6 +13,7 @@
 
 extern CCentroid	*g_centroids;
 extern AOSACAParams	*g_AOSACAParams;
+extern CWFSImageDlg	*g_wfsimg;
 // CSVMapDlg dialog
 
 IMPLEMENT_DYNAMIC(CSVMapDlg, CDialogEx)
@@ -24,6 +26,8 @@ CSVMapDlg::CSVMapDlg(CWnd* pParent /*=NULL*/)
 	act_points = NULL;
 	delta_points = NULL;
 	m_bFound = NULL;
+	m_bIntensityMap = false;
+	m_num_of_spots = 0;
 }
 
 CSVMapDlg::~CSVMapDlg()
@@ -119,8 +123,11 @@ void CSVMapDlg::OnPaint()
 		Display->InvalidateRect(NULL,true);
 		Display->UpdateWindow();
 		Display->GetClientRect(&m_OrigDrawArea);
-		CDC *cdc=Display->GetDC();			
-		Draw_SLVectors(cdc);
+		CDC *cdc=Display->GetDC();
+		if (m_bIntensityMap)
+			Draw_Intensity(cdc);
+		else
+			Draw_SLVectors(cdc);
 		Display->ReleaseDC(cdc);
 	}	
 }
@@ -277,6 +284,78 @@ void CSVMapDlg::Init_CenterPoints(short num_of_spots)
 	m_bFound = new bool[num_of_spots];
 	memset(m_bFound, 0, m_num_of_spots*sizeof(bool));
 	g_centroids->get_RefPoints(ref_points);
+
+	// for the intensity map: grid position and reference position of each spot,
+	// spots are numbered in the order of CCentroid::Make_Search_Array
+	const int grid = g_AOSACAParams->LENSLETGRID;
+	const unsigned short *search = g_centroids->get_SearchArray();
+	m_vGridX.clear();
+	m_vGridY.clear();
+	for (int ix = 0; ix < grid; ix++)
+		for (int iy = 0; iy < grid; iy++)
+			if (search[iy * grid + ix] == 1)
+			{
+				m_vGridX.push_back(ix);
+				m_vGridY.push_back(iy);
+			}
+	m_vRefX.assign(ref_points, ref_points + m_num_of_spots);
+	m_vRefY.assign(ref_points + m_num_of_spots, ref_points + 2 * m_num_of_spots);
+
 	VD_mulC(ref_points, ref_points, m_num_of_spots<<1, SVMAP_SCALE);
 	m_BUpdate = true;
+}
+
+// Peak intensity of each spot ROI in the shown WFS image, one square per lenslet,
+// saturated spots in red, with median / minimum / number of saturated spots below
+void CSVMapDlg::Draw_Intensity(CDC *dc)
+{
+	const BYTE *img = g_wfsimg->GetShownImage();
+	if (img == NULL || m_num_of_spots == 0 || (int)m_vGridX.size() != m_num_of_spots)
+		return;
+	const int width = g_AOSACAParams->IMAGE_WIDTH_PIX, height = g_AOSACAParams->IMAGE_HEIGHT_PIX;
+	const int size = g_AOSACAParams->SEARCHBOX_SIZE;
+	const int grid = g_AOSACAParams->LENSLETGRID;
+
+	std::vector<DWORD> pixels(grid * grid, 0);	// one pixel per lenslet, black outside the pupil
+	std::vector<int> peaks(m_num_of_spots);
+	int saturated = 0;
+	for (int k = 0; k < m_num_of_spots; k++)
+	{
+		int x0 = max(0, (int)floor(m_vRefX[k] - size / 2. + 0.5)), x1 = min(width, x0 + size);
+		int y0 = max(0, (int)floor(m_vRefY[k] - size / 2. + 0.5)), y1 = min(height, y0 + size);
+		int peak = 0;
+		for (int y = y0; y < y1; y++)
+			for (int x = x0; x < x1; x++)
+				peak = max(peak, (int)img[y * width + x]);
+		peaks[k] = peak;
+		RGBQUAD c = g_AOSACAParams->summercmap[peak];
+		if (peak >= 255)
+		{
+			saturated++;
+			c.rgbRed = 255; c.rgbGreen = 0; c.rgbBlue = 0;
+		}
+		pixels[m_vGridY[k] * grid + m_vGridX[k]] = RGB(c.rgbBlue, c.rgbGreen, c.rgbRed);	// DIB order: blue in the low byte
+	}
+
+	BITMAPINFO bmi;
+	memset(&bmi, 0, sizeof(bmi));
+	bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bmi.bmiHeader.biWidth = grid;
+	bmi.bmiHeader.biHeight = -grid;		// top-down, same orientation as the slope vectors
+	bmi.bmiHeader.biPlanes = 1;
+	bmi.bmiHeader.biBitCount = 32;
+	bmi.bmiHeader.biCompression = BI_RGB;
+	const int textHeight = 18;
+	int side = min(m_OrigDrawArea.right - m_OrigDrawArea.left, m_OrigDrawArea.bottom - m_OrigDrawArea.top - textHeight);
+	int left = (m_OrigDrawArea.right - m_OrigDrawArea.left - side) / 2;
+	::StretchDIBits(dc->GetSafeHdc(), left, 0, side, side, 0, 0, grid, grid, pixels.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
+
+	std::nth_element(peaks.begin(), peaks.begin() + peaks.size() / 2, peaks.end());
+	int median = peaks[peaks.size() / 2];
+	int minimum = *std::min_element(peaks.begin(), peaks.end());
+	CString text;
+	text.Format(_T("peak median %d   min %d   saturated %d/%d"), median, minimum, saturated, m_num_of_spots);
+	dc->SetTextColor(TEXTCOLOR);
+	dc->SetBkColor(BACKGROUNDCOLOR);
+	dc->TextOut(left, side + 2, text);
 }

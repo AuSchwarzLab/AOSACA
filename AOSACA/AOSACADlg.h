@@ -97,6 +97,8 @@ public:
 	afx_msg void OnToolsTestdmactuators();
 	afx_msg void OnViewDrawcentroids();
 	afx_msg void OnViewSlopevectormap();
+	afx_msg void OnViewSpotintensitymap();
+	void	SetSlopeWindowView(UINT menuID);
 	afx_msg void OnViewWavefrontmap();
 	afx_msg void OnViewPsfmap();
 	afx_msg void OnViewDmmap();
