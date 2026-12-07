@@ -364,8 +364,9 @@ void CWFSImageDlg::OnPaint()
 			//update centroids color
 			for (int i=0; i<sTotalCentroids; i++)
 			{		
-				x = (long) (dCentroids[i]);
-				y = (long) (dCentroids[i + sTotalCentroids]);
+				// centroids are in pixel indices (pixel x is drawn at screen pixel x), so round
+				x = (long) floor(dCentroids[i] + 0.5);
+				y = (long) floor(dCentroids[i + sTotalCentroids] + 0.5);
 
 				if (bUseCentroid[i])
 				{
