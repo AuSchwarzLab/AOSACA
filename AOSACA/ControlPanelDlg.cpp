@@ -187,7 +187,7 @@ BOOL CControlPanelDlg::OnInitDialog()
 	g_centroids->set_ModestoZero(m_ModestoZero);
 
 	m_PupilSize = g_AOSACAParams->PUPIL_FIT_SIZE_MICRONS/1000.;
-	m_fMinCentPercent = 1.;
+	m_fMinCentPercent = 0.9f;	// of the lenslets in the control pupil
 	m_SvBkgndExp = g_AOSACAParams->EXPOSURE_MS;
 	m_Duration = 15.;
 	m_nGrabCount = 0;
@@ -367,9 +367,7 @@ void CControlPanelDlg::OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar
 			g_AOSACAParams->CentroidThreshold() = (short)(m_eCentThreshold.UpdateValue(direction, 1));
 			break;
 		case IDS_CONTROL_CLOOPPARAMS_MINCENT:
-			m_MinCent = (short)(m_eMinCent.UpdateValue(direction, 1));
-			m_fMinCentPercent = (float)m_MinCent/(float)g_centroids->get_TotalCentCount();
-			g_centroids->set_MinCentroids(m_MinCent);
+			SetMinCent((short)(m_eMinCent.UpdateValue(direction, 1)));
 			break;
 		case IDS_CONTROL_CLOOPPARAMS_INTGGAIN:
 			m_IntGain = m_eIntGain.UpdateValue(direction, 0.01);
@@ -382,10 +380,7 @@ void CControlPanelDlg::OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar
 			g_AOSACAParams->MODES_TO_ZERO = m_ModestoZero;
 			break;
 		case IDS_CONTROL_CLOOPPARAMS_PUPILSIZE:
-			m_PupilSize = m_ePupilSize.UpdateValue(direction, 0.1);
-			m_MinCent = g_centroids->Update_bUse_centroid(m_PupilSize); //
-			SetDlgItemInt(IDE_CONTROL_CLOOPPARAMS_MINCENT, m_MinCent, false);
-			g_centroids->set_MinCentroids(m_MinCent);
+			ApplyPupilSize(m_ePupilSize.UpdateValue(direction, 0.1));
 			break;
 		case IDS_CONTROL_REFRACTION_SPHERE:
 			m_PreDefocusValue=m_ePreCorrection_Def.UpdateValue(direction, 0.05);
@@ -999,12 +994,38 @@ DWORD WINAPI CControlPanelDlg::ControlPanelThread (LPVOID param)
 	return 0;
 }
 
+// Min. number of spots entered in the GUI, kept as percentage of the lenslets in the control pupil
+void CControlPanelDlg::SetMinCent(short minCent)
+{
+	m_MinCent = minCent;
+	unsigned short inPupil = g_centroids->CountInPupil(m_PupilSize);
+	if (inPupil > 0)
+		m_fMinCentPercent = (float)minCent / inPupil;
+	g_centroids->set_MinCentroids(minCent);
+}
+
+// After a new pupil center: the search array is new, so apply the control pupil again
 void CControlPanelDlg::UpdateMinCent()
 {
-	m_MinCent = (int)(g_centroids->get_TotalCentCount()*m_fMinCentPercent);		
-	g_centroids->set_MinCentroids(m_MinCent);
+	ApplyPupilSize(m_PupilSize);
 	UpdateCloopmodeStatus();
-	m_eMinCent.SetValidation(MYEDIT_INTEGER, m_MinCent, 0.6*g_centroids->get_TotalCentCount(), g_centroids->get_TotalCentCount(), 3, -1, false);
+}
+
+// Control pupil: only lenslets inside it are used for the loop. The min. number of spots is kept as
+// a percentage of these lenslets, the min. spots field allows 50-100 % of them.
+// While the AO thread runs, it applies the change between two iterations.
+void CControlPanelDlg::ApplyPupilSize(double diameter)
+{
+	m_PupilSize = diameter;
+	if (!g_centroids->IsSearchArrayReady())
+		return;		// applied by UpdateMinCent once the pupil center is selected
+	unsigned short inPupil = g_centroids->CountInPupil(diameter);
+	m_MinCent = (short)(m_fMinCentPercent * inPupil + 0.5);
+	m_eMinCent.SetValidation(MYEDIT_INTEGER, m_MinCent, 0.5 * inPupil, inPupil, 3, -1, false);
+	if (g_AOSACAParams->g_bCloseLoopThread || g_AOSACAParams->g_bPokeMatGeneration)
+		g_centroids->RequestPupil(diameter, m_MinCent);
+	else
+		g_centroids->SetPupil(diameter, m_MinCent);
 }
 
 BOOL CControlPanelDlg::PreTranslateMessage(MSG* pMsg)
@@ -1032,9 +1053,7 @@ BOOL CControlPanelDlg::PreTranslateMessage(MSG* pMsg)
 				else if (pWnd == &m_eMinCent)
 				{
 					m_eMinCent.CheckValidity();
-					m_MinCent = (short)(GetDlgItemInt(IDE_CONTROL_CLOOPPARAMS_MINCENT,NULL,false));					
-					m_fMinCentPercent = (float)m_MinCent/(float)g_centroids->get_TotalCentCount();
-					g_centroids->set_MinCentroids(m_MinCent);
+					SetMinCent((short)(GetDlgItemInt(IDE_CONTROL_CLOOPPARAMS_MINCENT,NULL,false)));
 				}
 				else if (pWnd == &m_eIntGain)
 				{
@@ -1056,10 +1075,7 @@ BOOL CControlPanelDlg::PreTranslateMessage(MSG* pMsg)
 				{
 					m_ePupilSize.CheckValidity();
 					GetDlgItemText(IDE_CONTROL_CLOOPPARAMS_PUPILSIZE,text);
-					m_PupilSize = _ttof(text);
-					m_MinCent = g_centroids->Update_bUse_centroid(m_PupilSize/2.);
-					SetDlgItemInt(IDE_CONTROL_CLOOPPARAMS_MINCENT, m_MinCent, false);
-					g_centroids->set_MinCentroids(m_MinCent);
+					ApplyPupilSize(_ttof(text));
 				}
 				else if (pWnd == &m_eFixedDef)
 				{

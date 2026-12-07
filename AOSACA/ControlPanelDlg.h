@@ -88,6 +88,8 @@ private:
 	void	SendImagingCommand(CString);
 	void	send_DM_update_PreCorrection();
 	void	Update_Pupilsize(double pupilsize);
+	void	ApplyPupilSize(double diameter);
+	void	SetMinCent(short minCent);
 	static DWORD WINAPI ControlPanelThread(LPVOID param);
 
 public:

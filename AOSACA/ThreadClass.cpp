@@ -270,8 +270,9 @@ UINT Run_DMAOLoop(LPVOID pParam)
 				delete [] m_dvTempWaveZ2; 
 			}
 			break;
-		case WAIT_OBJECT_0+1: // Closed loop 				
+		case WAIT_OBJECT_0+1: // Closed loop
 			QueryPerformanceCounter(&time1);
+			g_centroids->ApplyPendingPupil();	// pupil size changed in the GUI while the loop runs
 			if(parent->InfMatrixSteps() && g_AOSACAParams->g_bCloseLoopThread)
 			{			
 				if ((cent_unmatch > g_AOSACAParams->CYCLES_BELOW_SETCENTROIDNO && g_AOSACAParams->g_bControlON) || g_AOSACAParams->g_bResetMirror)

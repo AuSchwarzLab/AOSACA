@@ -100,6 +100,9 @@ CCentroid::CCentroid()
 	m_dPmatT				= NULL;
 
 	//added by Francesco 2016
+	m_lPupilPending = 0;
+	m_dPendingPupil = 0.;
+	m_sPendingMinCent = 0;
 	m_dActMask = NULL;
 	m_dActMaskFull = NULL;
 	m_dAct_Positions_um_squared = NULL;
@@ -1595,6 +1598,44 @@ void CCentroid::Pinv_SVD(double *MA_pinv, double *MA, unsigned long len , unsign
 	delete [] Vmat, Vmat=NULL;
 }
 
+
+// Number of lenslets inside the control pupil of diameter pupildia [mm] (same test as Update_bUse_centroid)
+unsigned short CCentroid::CountInPupil(double pupildia)
+{
+	unsigned short count = 0;
+	if (!IsSearchArrayReady())
+		return 0;
+	for (int boxindex = 0; boxindex < m_nTotalCentroids; boxindex++)
+		if (m_dWFS_Lens_Position_mm[boxindex] <= pupildia / 2. * g_AOSACAParams->MAGNIFICATION)
+			count++;
+	return count;
+}
+
+// Control pupil and min. number of spots, applied now (AO thread not running)
+void CCentroid::SetPupil(double pupildia, short minCent)
+{
+	InterlockedExchange(&m_lPupilPending, 0);	// a pending request from a running loop is outdated
+	Update_bUse_centroid(pupildia);
+	set_MinCentroids(minCent);
+}
+
+// Control pupil and min. number of spots, applied by the AO thread before its next iteration
+// (ApplyPendingPupil), so the loop never uses a half updated reconstructor
+void CCentroid::RequestPupil(double pupildia, short minCent)
+{
+	m_dPendingPupil = pupildia;
+	m_sPendingMinCent = minCent;
+	InterlockedExchange(&m_lPupilPending, 1);
+}
+
+void CCentroid::ApplyPendingPupil()
+{
+	if (InterlockedExchange(&m_lPupilPending, 0))
+	{
+		Update_bUse_centroid(m_dPendingPupil);
+		set_MinCentroids(m_sPendingMinCent);
+	}
+}
 
 unsigned short  CCentroid::Update_bUse_centroid(double pupildia) // Also updates the used actuators
 {

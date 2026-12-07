@@ -132,7 +132,16 @@ public:
 	unsigned short Update_bUse_centroid(double pupildia);
 	double	pupil_usedforcorrection;
 ///////////////
+	// control pupil, see CControlPanelDlg::ApplyPupilSize
+	unsigned short CountInPupil(double pupildia);
+	void	SetPupil(double pupildia, short minCent);
+	void	RequestPupil(double pupildia, short minCent);
+	void	ApplyPendingPupil();		// AO thread, before each iteration
+
 private:
+	volatile LONG	m_lPupilPending;	// RequestPupil values not applied yet
+	double	m_dPendingPupil;
+	short	m_sPendingMinCent;
 	double	*m_dPmat;
 	//added by Francesco 2016
 	double	*m_dPmat_rcZero; //Pmat with rows and columns set to zero by m_bUse_centroid's and m_bUse_actuator's zero positions
