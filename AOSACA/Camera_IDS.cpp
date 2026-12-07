@@ -430,7 +430,11 @@ void CCamera_IDS::SubtractBackground(void)
 
 	for (i = 0; i < m_nFrameSizeInBytes; i++)
 	{
-		if (*(buf_f_ptr) >= *(buf_b_ptr))
+		if (*(buf_f_ptr) == 255)
+		{
+			// saturated pixels stay at 255, so saturation stays visible
+		}
+		else if (*(buf_f_ptr) >= *(buf_b_ptr))
 			*(buf_f_ptr) = *(buf_f_ptr)-*(buf_b_ptr);
 		else
 			*(buf_f_ptr) = 0;
