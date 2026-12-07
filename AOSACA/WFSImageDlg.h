@@ -82,6 +82,7 @@ private:
 	bool		InImage(CPoint screen) const;
 	CRect		ROIRect(double refx, double refy) const;
 	void		SetView(double zoom, double viewX, double viewY);
+	void		ZoomToROI(CDPoint pixel);
 	void		Redraw();
 	//CBitmap		m_CMapBargraybmp; 
 	//CBitmap		m_CMapBarsummerbmp; 

@@ -158,7 +158,8 @@ CDPoint CWFSImageDlg::ToImagePixel(CPoint point) const
 	return pt;
 }
 
-// Drag while zoomed: move the image. Click: mouse mode action like selecting the pupil center.
+// Click: zoom to the ROI under the cursor (or a mouse mode action like selecting the pupil center).
+// Drag while zoomed: move the image.
 void CWFSImageDlg::OnLButtonDown(UINT nFlags, CPoint point)
 {
 	point.Offset(-m_slx, -m_sly);
@@ -184,7 +185,10 @@ void CWFSImageDlg::OnLButtonUp(UINT nFlags, CPoint point)
 	}
 	if (dragged || !InImage(point))
 		return;
-	m_pParent->lBtnUp_ImageDlg(ToImagePixel(point));
+	if (m_pParent->ObtainMouseMode() == MOUSE_NORMAL)
+		ZoomToROI(ToImagePixel(point));
+	else
+		m_pParent->lBtnUp_ImageDlg(ToImagePixel(point));
 }
 
 // right click: back to the full image
@@ -235,6 +239,28 @@ void CWFSImageDlg::SetView(double zoom, double viewX, double viewY)
 	m_dViewX = max(0., min(viewX, DIBSecWidth - DIBSecWidth / m_dZoom));
 	m_dViewY = max(0., min(viewY, DIBSecHeight - DIBSecHeight / m_dZoom));
 	Redraw();
+}
+
+// show the ROI that contains the camera pixel, with a margin of 2 pixels
+void CWFSImageDlg::ZoomToROI(CDPoint pixel)
+{
+	if (!g_centroids->IsSearchArrayReady())
+		return;
+	const int size = g_AOSACAParams->SEARCHBOX_SIZE;
+	short n = g_centroids->get_TotalCentCount();
+	std::vector<double> ref(2 * n);
+	g_centroids->get_RefPoints(ref.data());
+	const bool *use = g_centroids->get_UseCentroids();
+	for (int i = 0; i < n; i++)
+	{
+		int x0 = (int)floor(ref[i] - size / 2. + 0.5), y0 = (int)floor(ref[i + n] - size / 2. + 0.5);
+		if (use[i] && pixel.x >= x0 && pixel.x < x0 + size && pixel.y >= y0 && pixel.y < y0 + size)
+		{
+			double zoom = min(DIBSecWidth, DIBSecHeight) / (size + 4.);
+			SetView(zoom, x0 + size / 2. - DIBSecWidth / zoom / 2., y0 + size / 2. - DIBSecHeight / zoom / 2.);
+			return;
+		}
+	}
 }
 
 // Draws the last frame again with the new view. While live, in closed loop or generating the poke matrix
