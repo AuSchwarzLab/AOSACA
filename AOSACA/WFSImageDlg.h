@@ -20,6 +20,7 @@ public:
 	// User defined functions & variables
 	bool		m_bDrawSearchBoxes;
 	bool		m_bDrawCentroids;
+	bool		m_bShowROIs;		// View > Show Spot ROIs
 	void		setCapture_ImageDlg(void);
 	void		releaseCapture_ImageDlg(void);
 	void		setCursor_ImageDlg(int val);

@@ -118,6 +118,7 @@ BEGIN_MESSAGE_MAP(CAOSACADlg, CDialogEx)
 	ON_COMMAND(ID_TOOLS_ZERODM, &CAOSACADlg::OnToolsZerodm)
 	ON_COMMAND(ID_TOOLS_TESTDMACTUATORS, &CAOSACADlg::OnToolsTestdmactuators)
 	ON_COMMAND(ID_VIEW_DRAWCENTROIDS, &CAOSACADlg::OnViewDrawcentroids)
+	ON_COMMAND(ID_VIEW_SHOWSPOTROIS, &CAOSACADlg::OnViewShowspotrois)
 	ON_COMMAND(ID_VIEW_SLOPEVECTORMAP, &CAOSACADlg::OnViewSlopevectormap)
 	ON_COMMAND(ID_VIEW_SPOTINTENSITYMAP, &CAOSACADlg::OnViewSpotintensitymap)
 	ON_COMMAND(ID_VIEW_WAVEFRONTMAP, &CAOSACADlg::OnViewWavefrontmap)
@@ -1137,6 +1138,13 @@ void CAOSACADlg::OnViewDrawcentroids()
 		submenu->CheckMenuItem(ID_VIEW_DRAWCENTROIDS, MF_CHECKED | MF_BYCOMMAND);
 		g_AOSACAParams->g_bDrawCentroids = true;
 	}
+}
+
+// Search windows of the centroiding in the WFS image, shown with the next frame
+void CAOSACADlg::OnViewShowspotrois()
+{
+	g_wfsimg->m_bShowROIs = !g_wfsimg->m_bShowROIs;
+	GetMenu()->GetSubMenu(3)->CheckMenuItem(ID_VIEW_SHOWSPOTROIS, (g_wfsimg->m_bShowROIs ? MF_CHECKED : MF_UNCHECKED) | MF_BYCOMMAND);
 }
 
 

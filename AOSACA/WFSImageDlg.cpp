@@ -34,6 +34,7 @@ CWFSImageDlg::CWFSImageDlg(CWnd* pParent /*=NULL*/)
 	imagedisp = NULL;
 	m_bDrawSearchBoxes = false;
 	m_bDrawCentroids = false;
+	m_bShowROIs = false;
 	m_bUseLoopFrame = false;
 	m_bLoopDrawCentroids = false;
 	m_sLoopGeoInd = -1;
@@ -345,8 +346,8 @@ void CWFSImageDlg::OnPaint()
 
 			m_bDrawSearchBoxes = false;
 		}		
-		//draw centroids
-		if (m_bDrawCentroids)
+		//draw centroids and / or spot ROIs
+		if ((m_bDrawCentroids || m_bShowROIs) && g_centroids->IsSearchArrayReady())
 		{
 			std::vector<double> dCentroids;
 			std::vector<unsigned char> bCentFound, bUseCentroid;
@@ -374,43 +375,47 @@ void CWFSImageDlg::OnPaint()
 
 			imagedisp->Flush(FlushIntentionSync);	// GDI+ drawing done before GDI draws on the same DC
 			CDC *cdc = CDC::FromHandle(m_hMemDC);
-			long x,y;
-			//update centroids color
-			for (int i=0; i<sTotalCentroids; i++)
-			{		
-				// centroids are in pixel indices (pixel x is drawn at screen pixel x), so round
-				x = (long) floor(dCentroids[i] + 0.5);
-				y = (long) floor(dCentroids[i + sTotalCentroids] + 0.5);
 
-				if (bUseCentroid[i])
+			// spot ROIs: the search windows of the centroiding, red if no spot was found
+			if (m_bShowROIs)
+			{
+				const int size = g_AOSACAParams->SEARCHBOX_SIZE;
+				std::vector<double> ref(2 * sTotalCentroids);
+				g_centroids->get_RefPoints(ref.data());
+				CBrush roiBrush(RGB(128, 128, 0)), missingBrush(RGB(255, 0, 0));
+				for (int i = 0; i < sTotalCentroids; i++)
 				{
-					if (bCentFound[i])
-					{
-						if (i == sGeoCentind)
-						{
-							cdc->SetPixelV(x, y, RGB(30,144,255));
-							cdc->SetPixelV(x, y-3, RGB(30,144,255));
-							cdc->SetPixelV(x, y+3, RGB(30,144,255));
-							cdc->SetPixelV(x-3, y, RGB(30,144,255));
-							cdc->SetPixelV(x+3, y, RGB(30,144,255));
-						}
-						else
-						{
-							cdc->SetPixelV(x, y, RGB(0,255,0));
-							cdc->SetPixelV(x, y-3, RGB(0,255,0));
-							cdc->SetPixelV(x, y+3, RGB(0,255,0));
-							cdc->SetPixelV(x-3, y, RGB(0,255,0));
-							cdc->SetPixelV(x+3, y, RGB(0,255,0));
-						}
-					}
-					else
-					{
-						cdc->SetPixelV(x, y, RGB(255,0,0));
-						cdc->SetPixelV(x-2, y-2, RGB(255,0,0));
-						cdc->SetPixelV(x-2, y+2, RGB(255,0,0));
-						cdc->SetPixelV(x+2, y-2, RGB(255,0,0));
-						cdc->SetPixelV(x+2, y+2, RGB(255,0,0));
-					}
+					if (!bUseCentroid[i])
+						continue;
+					int x0 = (int)floor(ref[i] - size / 2. + 0.5);
+					int y0 = (int)floor(ref[i + sTotalCentroids] - size / 2. + 0.5);
+					CRect roi(x0, y0, x0 + size, y0 + size);
+					cdc->FrameRect(&roi, (m_bDrawCentroids && !bCentFound[i]) ? &missingBrush : &roiBrush);
+				}
+			}
+
+			// centroid markers: 4 dots 2 px around the centroid, so the spot itself stays visible
+			for (int i = 0; i < sTotalCentroids && m_bDrawCentroids; i++)
+			{
+				if (!bUseCentroid[i])
+					continue;
+				// centroids are in pixel indices (pixel x is drawn at screen pixel x), so round
+				long x = (long) floor(dCentroids[i] + 0.5);
+				long y = (long) floor(dCentroids[i + sTotalCentroids] + 0.5);
+				if (bCentFound[i])
+				{
+					COLORREF c = (i == sGeoCentind) ? RGB(30,144,255) : RGB(0,255,0);
+					cdc->SetPixelV(x, y-2, c);
+					cdc->SetPixelV(x, y+2, c);
+					cdc->SetPixelV(x-2, y, c);
+					cdc->SetPixelV(x+2, y, c);
+				}
+				else if (!m_bShowROIs)	// with ROIs shown the red ROI marks it
+				{
+					cdc->SetPixelV(x-2, y-2, RGB(255,0,0));
+					cdc->SetPixelV(x-2, y+2, RGB(255,0,0));
+					cdc->SetPixelV(x+2, y-2, RGB(255,0,0));
+					cdc->SetPixelV(x+2, y+2, RGB(255,0,0));
 				}
 			}
 
