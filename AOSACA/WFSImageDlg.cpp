@@ -246,7 +246,8 @@ void CWFSImageDlg::OnPaint()
 		// Build smoothed point set
 		REAL histHeight = 100.0f; // pixels high for the overlay
 		REAL histScaleX = (REAL)DIBSecWidth / (HIST_SIZE - 1);
-		REAL histScaleY = (REAL)histHeight / (REAL)maxVal;
+		// logarithmic, otherwise the few bright spot pixels vanish next to the dark background
+		REAL histScaleY = (REAL)histHeight / (REAL)log10(1. + maxVal);
 
 		std::vector<PointF> histPoints;
 		histPoints.reserve(HIST_SIZE);
@@ -255,7 +256,7 @@ void CWFSImageDlg::OnPaint()
 		{
 			REAL x = i * histScaleX;
 			// invert y so 0 is bottom of the plotted area (we translate in flipped space below)
-			REAL y = (REAL)histogram[i] * histScaleY;
+			REAL y = (REAL)log10(1. + histogram[i]) * histScaleY;
 			histPoints.push_back(PointF(x, y));
 		}
 
