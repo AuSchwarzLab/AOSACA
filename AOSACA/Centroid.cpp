@@ -19,6 +19,10 @@ static char THIS_FILE[]=__FILE__;
 #include <string>
 #include <algorithm>
 
+// Beam diameter on the DM for the full pupil (PUPIL_FIT_SIZE_MICRONS), it fills the DM97-15 aperture.
+// Converts pupil sizes to the DM for the actuator masks.
+#define DM_BEAM_DIAMETER_MICRONS	13500.
+
 extern AOSACAParams	*g_AOSACAParams;
 //**********************************************************************************************************
 // sub-class CMasterCentroid
@@ -615,7 +619,7 @@ void CCentroid::Make_Search_Array_Act(float pupil_dia)
 	delete[] x, x = NULL;
 	delete[] y, y = NULL;
 	delete[] ones, ones = NULL;
-	double pupil_rad = (pupil_dia / 2.0);
+	double pupil_rad = pupil_dia / 2.0 * DM_BEAM_DIAMETER_MICRONS / g_AOSACAParams->PUPIL_FIT_SIZE_MICRONS;	// on the DM
 	double *X2, *Y2;
 	X2 = new double[g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID];
 	memset(X2, 0, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID * sizeof(double));
@@ -624,7 +628,7 @@ void CCentroid::Make_Search_Array_Act(float pupil_dia)
 	VDx_square(X2, X, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID, 1.0, -xcenterpoint);
 	VDx_square(Y2, Y, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID, 1.0, -ycenterpoint);
 	VD_addV(m_dAct_Positions_um_squared, X2, Y2, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID);
-	VD_cmp_leC(m_dActMaskFull, m_dAct_Positions_um_squared, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID, pow(1.25*pupil_dia / 2, 2));
+	VD_cmp_leC(m_dActMaskFull, m_dAct_Positions_um_squared, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID, pow(1.25*pupil_rad, 2));
 	delete[] X, X = NULL;
 	delete[] Y, Y = NULL;
 	delete[] X2, X2 = NULL;
@@ -1658,7 +1662,9 @@ unsigned short  CCentroid::Update_bUse_centroid(double pupildia) // Also updates
 	}
 
 	// added by Francesco 2016
-	VD_cmp_leC(m_dActMask, m_dAct_Positions_um_squared, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID, pow(1.15*pupilradius * 1000, 2));
+	// same margin as m_dActMaskFull, so the full pupil uses all actuators
+	double dmRadius = pupilradius * 1000 * DM_BEAM_DIAMETER_MICRONS / g_AOSACAParams->PUPIL_FIT_SIZE_MICRONS;
+	VD_cmp_leC(m_dActMask, m_dAct_Positions_um_squared, g_AOSACAParams->DMGRID*g_AOSACAParams->DMGRID, pow(1.25*dmRadius, 2));
 
 	int countActuator;
 	countActuator = 0;
