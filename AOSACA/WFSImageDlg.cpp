@@ -28,6 +28,10 @@ CWFSImageDlg::CWFSImageDlg(CWnd* pParent /*=NULL*/)
 	bmi = NULL;
 	pDIBSectionBits = NULL;
 	hbm = NULL;
+	m_hMemDC = NULL;
+	m_hMemBmp = NULL;
+	m_hOldMemBmp = NULL;
+	imagedisp = NULL;
 	m_bDrawSearchBoxes = false;
 	m_bDrawCentroids = false;
 	m_bUseLoopFrame = false;
@@ -82,7 +86,16 @@ void CWFSImageDlg::OnClose()
 	delete m_gdiPenYellow;
 	if (m_ubData) delete [] m_ubData;
 	delete bmi;
+	delete imagedisp;
+	imagedisp = NULL;
 	delete matrix;
+	if (m_hMemDC)
+	{
+		SelectObject(m_hMemDC, m_hOldMemBmp);
+		DeleteObject(m_hMemBmp);
+		DeleteDC(m_hMemDC);
+		m_hMemDC = NULL;
+	}
 
 	CDialogEx::OnClose();
 }
@@ -158,7 +171,8 @@ void CWFSImageDlg::OnMouseMove(UINT nFlags, CPoint point)
 void CWFSImageDlg::OnPaint()
 {
 	CPaintDC dc(this); // device context for painting
-	// TODO: Add your message handler code here
+	if (!m_hMemDC)
+		return;		// InitParam not called yet
 
 	if (m_BUpdate)
 	{
@@ -358,8 +372,8 @@ void CWFSImageDlg::OnPaint()
 				bUseCentroid.assign(use, use + sTotalCentroids);
 			}
 
-			CDC *cdc;
-			cdc=Display->GetDC();		
+			imagedisp->Flush(FlushIntentionSync);	// GDI+ drawing done before GDI draws on the same DC
+			CDC *cdc = CDC::FromHandle(m_hMemDC);
 			long x,y;
 			//update centroids color
 			for (int i=0; i<sTotalCentroids; i++)
@@ -400,21 +414,21 @@ void CWFSImageDlg::OnPaint()
 				}
 			}
 
-			Display->ReleaseDC(cdc);
-		
 			m_bDrawCentroids = false;
 		}
+		// put an orange spot in camera center
+		imagedisp->Flush(FlushIntentionSync);
+		CDC *cdc = CDC::FromHandle(m_hMemDC);
+		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2-1, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2 - 1, RGB(255, 129, 0));
+		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2-1, RGB(255, 129, 0));
+		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2-1, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2, RGB(255, 129, 0));
+		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2, RGB(255, 129, 0));
 		m_BUpdate = false;
 	}
-	// put an orange spot in camera center
-	CDC *cdc;
-	cdc = Display->GetDC();
-	cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2-1, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2 - 1, RGB(255, 129, 0));
-	cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2-1, RGB(255, 129, 0));
-	cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2-1, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2, RGB(255, 129, 0));
-	cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2, RGB(255, 129, 0));
-
-	Display->ReleaseDC(cdc);
+	// copy the finished image to the screen in one step (also repaints the last frame after the window was covered)
+	CDC *screen = Display->GetDC();
+	BitBlt(screen->GetSafeHdc(), 0, 0, g_AOSACAParams->IMAGE_WIDTH_PIX, g_AOSACAParams->IMAGE_HEIGHT_PIX, m_hMemDC, 0, 0, SRCCOPY);
+	Display->ReleaseDC(screen);
 
 	// Do not call CDialogEx::OnPaint() for painting messages
 }
@@ -457,7 +471,12 @@ void CWFSImageDlg::InitParam()
 	Display->SetWindowPos(NULL, m_slx, m_sly, g_AOSACAParams->IMAGE_WIDTH_PIX, g_AOSACAParams->IMAGE_HEIGHT_PIX, SWP_FRAMECHANGED);
 	//Display->GetClientRect(&m_imagedisp_rect);
 	//m_WFImageDisp.GetClientRect(&m_imagedisp_rect);
-	imagedisp = new Graphics(m_WFImageDisp.GetDC()->GetSafeHdc());
+	CDC *screen = Display->GetDC();
+	m_hMemDC = CreateCompatibleDC(screen->GetSafeHdc());
+	m_hMemBmp = CreateCompatibleBitmap(screen->GetSafeHdc(), g_AOSACAParams->IMAGE_WIDTH_PIX, g_AOSACAParams->IMAGE_HEIGHT_PIX);
+	m_hOldMemBmp = SelectObject(m_hMemDC, m_hMemBmp);
+	Display->ReleaseDC(screen);
+	imagedisp = new Graphics(m_hMemDC);
 	matrix = new Matrix(1,0,0,-1,0,0); // Method1
 	matrix->Translate(0,g_AOSACAParams->IMAGE_HEIGHT_PIX,MatrixOrderAppend); // Method1
 	imagedisp->SetPixelOffsetMode(PixelOffsetModeHalf);

@@ -52,7 +52,11 @@ private:
 	short		m_sly;
 	HBITMAP		hbm;
 	long		m_msgID;
-	Graphics*	imagedisp;
+	// off-screen image: everything is drawn here and then copied to the screen at once (no flicker)
+	HDC			m_hMemDC;
+	HBITMAP		m_hMemBmp;
+	HGDIOBJ		m_hOldMemBmp;
+	Graphics*	imagedisp;		// draws on m_hMemDC
 	Bitmap*		offscreenBitmap;
 	RECT		m_imagedisp_rect;
 	Matrix*		matrix;
