@@ -24,13 +24,15 @@ CWFSImageDlg::CWFSImageDlg(CWnd* pParent /*=NULL*/)
 {
 	m_pParent=(CAOSACADlg *)pParent;
 	m_ubData	= NULL;
-	offscreenBitmap = NULL;
 	bmi = NULL;
-	pDIBSectionBits = NULL;
-	hbm = NULL;
 	m_hMemDC = NULL;
 	m_hMemBmp = NULL;
 	m_hOldMemBmp = NULL;
+	m_pViewBits = NULL;
+	m_dZoom = 1.;
+	m_dViewX = m_dViewY = 0.;
+	m_bPanning = m_bDragged = false;
+	m_bLastDrawCentroids = m_bLastDrawSearchBoxes = false;
 	imagedisp = NULL;
 	m_bDrawSearchBoxes = false;
 	m_bDrawCentroids = false;
@@ -73,6 +75,9 @@ BEGIN_MESSAGE_MAP(CWFSImageDlg, CDialogEx)
 	ON_WM_ERASEBKGND()
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONUP()
+	ON_WM_LBUTTONDOWN()
+	ON_WM_RBUTTONUP()
+	ON_WM_MOUSEWHEEL()
 	ON_WM_PAINT()
 END_MESSAGE_MAP()
 
@@ -84,7 +89,6 @@ void CWFSImageDlg::OnClose()
 	// TODO: Add your message handler code here and/or call default
 	delete m_gdiPenRed;
 	delete m_gdiPenWhite;
-	delete m_gdiPenYellow;
 	if (m_ubData) delete [] m_ubData;
 	delete bmi;
 	delete imagedisp;
@@ -124,7 +128,6 @@ BOOL CWFSImageDlg::OnInitDialog()
 	// create pens	
 	m_gdiPenRed = new Pen(Color(255, 0, 0), 1);
 	m_gdiPenWhite = new Pen(Color(255, 255, 255), 1);
-	m_gdiPenYellow = new Pen(Color(128, 128, 0), 1);
 
 	DIBSecWidth = g_AOSACAParams->IMAGE_WIDTH_PIX;
 	DIBSecHeight = g_AOSACAParams->IMAGE_HEIGHT_PIX;
@@ -140,34 +143,120 @@ BOOL CWFSImageDlg::OnInitDialog()
 	// EXCEPTION: OCX Property Pages should return FALSE
 }
 
+// point: in the image display (screen pixels)
+bool CWFSImageDlg::InImage(CPoint point) const
+{
+	return point.x >= 0 && point.x < DIBSecWidth && point.y >= 0 && point.y < DIBSecHeight;
+}
+
+// camera pixel under a point of the image display
+CDPoint CWFSImageDlg::ToImagePixel(CPoint point) const
+{
+	CDPoint pt;
+	pt.x = floor(m_dViewX + point.x / m_dZoom);
+	pt.y = floor(m_dViewY + point.y / m_dZoom);
+	return pt;
+}
+
+// Drag while zoomed: move the image. Click: mouse mode action like selecting the pupil center.
+void CWFSImageDlg::OnLButtonDown(UINT nFlags, CPoint point)
+{
+	point.Offset(-m_slx, -m_sly);
+	if (m_dZoom > 1. && InImage(point))
+	{
+		m_bPanning = true;
+		m_bDragged = false;
+		m_ptDragStart = point;
+		m_dDragViewX = m_dViewX;
+		m_dDragViewY = m_dViewY;
+		SetCapture();
+	}
+}
+
 void CWFSImageDlg::OnLButtonUp(UINT nFlags, CPoint point)
 {
-	// TODO: Add your message handler code here and/or call default
-	if (point.x > m_slx && point.x < m_slx+g_AOSACAParams->IMAGE_WIDTH_PIX && point.y > m_sly && point.y < m_sly+g_AOSACAParams->IMAGE_HEIGHT_PIX)
+	point.Offset(-m_slx, -m_sly);
+	bool dragged = m_bPanning && m_bDragged;
+	if (m_bPanning)
 	{
-		point.x -= m_slx;
-		point.y -= m_sly;
-		CDPoint pt;
-		pt.x = point.x;
-		pt.y = point.y;
-		m_pParent->lBtnUp_ImageDlg(pt);
+		m_bPanning = false;
+		ReleaseCapture();
 	}
+	if (dragged || !InImage(point))
+		return;
+	m_pParent->lBtnUp_ImageDlg(ToImagePixel(point));
+}
 
-	//CDialogEx::OnLButtonUp(nFlags, point);
+// right click: back to the full image
+void CWFSImageDlg::OnRButtonUp(UINT nFlags, CPoint point)
+{
+	if (m_dZoom > 1.)
+		SetView(1., 0., 0.);
+}
+
+// Ctrl + wheel: zoom around the cursor
+BOOL CWFSImageDlg::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
+{
+	CPoint point = pt;
+	ScreenToClient(&point);
+	point.Offset(-m_slx, -m_sly);
+	if (!(nFlags & MK_CONTROL) || !InImage(point))
+		return CDialogEx::OnMouseWheel(nFlags, zDelta, pt);
+	double zoom = max(1., min(m_dZoom * pow(1.25, zDelta / 120.), WFS_ZOOM_MAX));
+	// the image coordinate under the cursor stays under the cursor
+	double x = m_dViewX + point.x / m_dZoom, y = m_dViewY + point.y / m_dZoom;
+	SetView(zoom, x - point.x / zoom, y - point.y / zoom);
+	return TRUE;
 }
 
 void CWFSImageDlg::OnMouseMove(UINT nFlags, CPoint point)
 {
-	// TODO: Add your message handler code here and/or call default
-	if (point.x > m_slx && point.x < m_slx+g_AOSACAParams->IMAGE_WIDTH_PIX && point.y > m_sly && point.y < m_sly+g_AOSACAParams->IMAGE_HEIGHT_PIX)
+	point.Offset(-m_slx, -m_sly);
+	if (m_bPanning)
 	{
-		point.x -= m_slx;
-		point.y -= m_sly;
-		m_pParent->mouseMove_ImageDlg(point);
+		CPoint d = point - m_ptDragStart;
+		if (abs(d.x) + abs(d.y) > 2)
+			m_bDragged = true;
+		if (m_bDragged)
+			SetView(m_dZoom, m_dDragViewX - d.x / m_dZoom, m_dDragViewY - d.y / m_dZoom);
+		return;
 	}
+	if (InImage(point))
+	{
+		CDPoint pt = ToImagePixel(point);
+		m_pParent->mouseMove_ImageDlg(CPoint((int)pt.x, (int)pt.y));
+	}
+}
 
-	//CDialogEx::OnMouseMove(nFlags, point);
-	}
+// zoom (clamped to 1..WFS_ZOOM_MAX) and image coordinate of the top left corner (clamped to the image)
+void CWFSImageDlg::SetView(double zoom, double viewX, double viewY)
+{
+	m_dZoom = max(1., min(zoom, WFS_ZOOM_MAX));
+	m_dViewX = max(0., min(viewX, DIBSecWidth - DIBSecWidth / m_dZoom));
+	m_dViewY = max(0., min(viewY, DIBSecHeight - DIBSecHeight / m_dZoom));
+	Redraw();
+}
+
+// Draws the last frame again with the new view. While live, in closed loop or generating the poke matrix
+// the next frame does it (and the AO thread may be writing the loop frame copy).
+void CWFSImageDlg::Redraw()
+{
+	if (g_AOSACAParams->g_last_click == LIVE || g_AOSACAParams->g_bCloseLoopThread || g_AOSACAParams->g_bPokeMatGeneration)
+		return;
+	m_BUpdate = true;
+	m_bDrawCentroids = m_bLastDrawCentroids;
+	m_bDrawSearchBoxes = m_bLastDrawSearchBoxes;
+	OnPaint();
+}
+
+// outline of the centroiding ROI around a reference position (camera pixel indices), in screen pixels
+CRect CWFSImageDlg::ROIRect(double refx, double refy) const
+{
+	const int size = g_AOSACAParams->SEARCHBOX_SIZE;
+	int x0 = (int)floor(refx - size / 2. + 0.5), y0 = (int)floor(refy - size / 2. + 0.5);
+	return CRect((int)floor(ToScreenX(x0) + 0.5), (int)floor(ToScreenY(y0) + 0.5),
+		(int)floor(ToScreenX(x0 + size) + 0.5), (int)floor(ToScreenY(y0 + size) + 0.5));
+}
 
 void CWFSImageDlg::OnPaint()
 {
@@ -177,7 +266,6 @@ void CWFSImageDlg::OnPaint()
 
 	if (m_BUpdate)
 	{
-		BYTE *pCurRowPixel = (BYTE *)(pDIBSectionBits);
 		// Select correct image buffer
 		BYTE* pImg;
 		if (m_bUseLoopFrame)
@@ -186,10 +274,22 @@ void CWFSImageDlg::OnPaint()
 			pImg = g_AOSACAParams->g_pImgBuffPrc;
 		else
 			pImg = g_AOSACAParams->g_pLocalImgBuff;
-		memcpy(pCurRowPixel, pImg, DIBSecWidth * DIBSecHeight);
 		m_pShownImage = pImg;
+		m_bLastDrawCentroids = m_bDrawCentroids;
+		m_bLastDrawSearchBoxes = m_bDrawSearchBoxes;
 
-		imagedisp->DrawImage(offscreenBitmap, 0, 0, DIBSecWidth, DIBSecHeight);
+		// image: shown part, every screen pixel takes the camera pixel below it (zoomed pixels stay sharp)
+		GdiFlush();		// GDI is done with the bitmap before writing its pixels
+		std::vector<int> col(DIBSecWidth);
+		for (int sx = 0; sx < DIBSecWidth; sx++)
+			col[sx] = (std::min)((int)(m_dViewX + (sx + 0.5) / m_dZoom), (int)DIBSecWidth - 1);
+		for (int sy = 0; sy < DIBSecHeight; sy++)
+		{
+			const BYTE *row = pImg + (std::min)((int)(m_dViewY + (sy + 0.5) / m_dZoom), (int)DIBSecHeight - 1) * DIBSecWidth;
+			RGBQUAD *dst = m_pViewBits + sy * DIBSecWidth;
+			for (int sx = 0; sx < DIBSecWidth; sx++)
+				dst[sx] = bmi->bmiColors[row[col[sx]]];
+		}
 
 		// draw histogram (masked to pupil)
 		const int HIST_SIZE = 256;
@@ -311,32 +411,29 @@ void CWFSImageDlg::OnPaint()
 			unsigned short* usSearchArray;
 			dBoxCenters = g_centroids->get_SearchBoxCenters();
 			usSearchArray = g_centroids->get_SearchArray();
-			int nTotalBoxes = VUS_sum(usSearchArray, (g_AOSACAParams->LENSLETGRID)*(g_AOSACAParams->LENSLETGRID));
-			RectF* pRects;
-			pRects = new RectF[nTotalBoxes];
-			int nboxcount = 0;
-			
+			imagedisp->Flush(FlushIntentionSync);	// GDI+ drawing done before GDI draws on the same DC
+			CDC *cdc = CDC::FromHandle(m_hMemDC);
+			CBrush boxBrush(RGB(128, 128, 0));
 			for (short indexx=0; indexx<g_AOSACAParams->LENSLETGRID; indexx++)
 				for (short indexy=0; indexy<g_AOSACAParams->LENSLETGRID; indexy++)
 					if (usSearchArray[indexy*g_AOSACAParams->LENSLETGRID+indexx] == 1)
-					pRects[nboxcount++] = RectF(dBoxCenters[indexx<<1] - g_AOSACAParams->SEARCHBOX_SIZE/2,
-												g_AOSACAParams->IMAGE_HEIGHT_PIX - dBoxCenters[(indexy<<1)+1] - g_AOSACAParams->SEARCHBOX_SIZE/2,
-												g_AOSACAParams->SEARCHBOX_SIZE, g_AOSACAParams->SEARCHBOX_SIZE);
-
-
-			imagedisp->DrawRectangles(m_gdiPenYellow, pRects, nboxcount);
-			delete [] pRects;
+					{
+						CRect box = ROIRect(dBoxCenters[indexx<<1], dBoxCenters[(indexy<<1)+1]);
+						cdc->FrameRect(&box, &boxBrush);
+					}
+			GdiFlush();
 
 			// draw pupil as orange circle using GDI+
 			double pupilDiameter_px = g_AOSACAParams->PUPIL_FIT_SIZE_MICRONS /
 										g_AOSACAParams->MICRONS_PER_PIXEL *
-										g_AOSACAParams->MAGNIFICATION;
+										g_AOSACAParams->MAGNIFICATION * m_dZoom;
 			double pupilRadius_px = pupilDiameter_px / 2.0;
 
-			float cx = static_cast<float>(g_AOSACAParams->PUPIL_CENTER.x);
-			float cy = static_cast<float>(g_AOSACAParams->IMAGE_HEIGHT_PIX - g_AOSACAParams->PUPIL_CENTER.y); // vertical flip correction
+			// pixel index -> centre of that pixel on screen
+			float cx = static_cast<float>(ToScreenX(g_AOSACAParams->PUPIL_CENTER.x + 0.5));
+			float cy = static_cast<float>(g_AOSACAParams->IMAGE_HEIGHT_PIX - ToScreenY(g_AOSACAParams->PUPIL_CENTER.y + 0.5)); // vertical flip correction
 
-			Pen pupilPen(Color(255, 255, 129, 0), 2.0f);
+			Pen pupilPen(Color(255, 255, 129, 0), 1.0f);
 			imagedisp->SetSmoothingMode(SmoothingModeHighQuality);
 			imagedisp->DrawEllipse(&pupilPen,
 				cx - static_cast<float>(pupilRadius_px),
@@ -379,7 +476,6 @@ void CWFSImageDlg::OnPaint()
 			// spot ROIs: the search windows of the centroiding, red if no spot was found
 			if (m_bShowROIs)
 			{
-				const int size = g_AOSACAParams->SEARCHBOX_SIZE;
 				std::vector<double> ref(2 * sTotalCentroids);
 				g_centroids->get_RefPoints(ref.data());
 				CBrush roiBrush(RGB(128, 128, 0)), missingBrush(RGB(255, 0, 0));
@@ -387,28 +483,26 @@ void CWFSImageDlg::OnPaint()
 				{
 					if (!bUseCentroid[i])
 						continue;
-					int x0 = (int)floor(ref[i] - size / 2. + 0.5);
-					int y0 = (int)floor(ref[i + sTotalCentroids] - size / 2. + 0.5);
-					CRect roi(x0, y0, x0 + size, y0 + size);
+					CRect roi = ROIRect(ref[i], ref[i + sTotalCentroids]);
 					cdc->FrameRect(&roi, (m_bDrawCentroids && !bCentFound[i]) ? &missingBrush : &roiBrush);
 				}
 			}
 
-			// centroid markers: 4 dots 2 px around the centroid, so the spot itself stays visible
+			// centroid markers: 4 dots around the centroid, so the spot itself stays visible
 			for (int i = 0; i < sTotalCentroids && m_bDrawCentroids; i++)
 			{
 				if (!bUseCentroid[i])
 					continue;
-				// centroids are in pixel indices (pixel x is drawn at screen pixel x), so round
-				long x = (long) floor(dCentroids[i] + 0.5);
-				long y = (long) floor(dCentroids[i + sTotalCentroids] + 0.5);
+				// centroids are pixel indices, pixel i is drawn on screen from ToScreenX(i) to ToScreenX(i + 1)
+				long x = (long) floor(ToScreenX(dCentroids[i] + 0.5));
+				long y = (long) floor(ToScreenY(dCentroids[i + sTotalCentroids] + 0.5));
 				if (bCentFound[i])
 				{
 					COLORREF c = (i == sGeoCentind) ? RGB(30,144,255) : RGB(0,255,0);
-					cdc->SetPixelV(x, y-2, c);
-					cdc->SetPixelV(x, y+2, c);
-					cdc->SetPixelV(x-2, y, c);
-					cdc->SetPixelV(x+2, y, c);
+					cdc->SetPixelV(x, y-3, c);
+					cdc->SetPixelV(x, y+3, c);
+					cdc->SetPixelV(x-3, y, c);
+					cdc->SetPixelV(x+3, y, c);
 				}
 				else if (!m_bShowROIs)	// with ROIs shown the red ROI marks it
 				{
@@ -421,13 +515,11 @@ void CWFSImageDlg::OnPaint()
 
 			m_bDrawCentroids = false;
 		}
-		// put an orange spot in camera center
+		// put an orange spot (2 x 2 screen pixels) in camera center
 		imagedisp->Flush(FlushIntentionSync);
 		CDC *cdc = CDC::FromHandle(m_hMemDC);
-		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2-1, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2 - 1, RGB(255, 129, 0));
-		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2-1, RGB(255, 129, 0));
-		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2-1, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2, RGB(255, 129, 0));
-		cdc->SetPixelV(g_AOSACAParams->IMAGE_WIDTH_PIX / 2, g_AOSACAParams->IMAGE_HEIGHT_PIX / 2, RGB(255, 129, 0));
+		cdc->FillSolidRect((int)floor(ToScreenX(DIBSecWidth / 2) + 0.5) - 1, (int)floor(ToScreenY(DIBSecHeight / 2) + 0.5) - 1,
+			2, 2, RGB(255, 129, 0));
 		m_BUpdate = false;
 	}
 	// copy the finished image to the screen in one step (also repaints the last frame after the window was covered)
@@ -478,7 +570,14 @@ void CWFSImageDlg::InitParam()
 	//m_WFImageDisp.GetClientRect(&m_imagedisp_rect);
 	CDC *screen = Display->GetDC();
 	m_hMemDC = CreateCompatibleDC(screen->GetSafeHdc());
-	m_hMemBmp = CreateCompatibleBitmap(screen->GetSafeHdc(), g_AOSACAParams->IMAGE_WIDTH_PIX, g_AOSACAParams->IMAGE_HEIGHT_PIX);
+	BITMAPINFO viewInfo = {};
+	viewInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	viewInfo.bmiHeader.biWidth = DIBSecWidth;
+	viewInfo.bmiHeader.biHeight = -DIBSecHeight;	// top-down: row 0 is the top row, like the camera image
+	viewInfo.bmiHeader.biPlanes = 1;
+	viewInfo.bmiHeader.biBitCount = 32;
+	viewInfo.bmiHeader.biCompression = BI_RGB;
+	m_hMemBmp = CreateDIBSection(screen->GetSafeHdc(), &viewInfo, DIB_RGB_COLORS, (void**)&m_pViewBits, NULL, 0);
 	m_hOldMemBmp = SelectObject(m_hMemDC, m_hMemBmp);
 	Display->ReleaseDC(screen);
 	imagedisp = new Graphics(m_hMemDC);
@@ -545,15 +644,6 @@ void CWFSImageDlg::SetWFSImageColor()
 	bmi->bmiHeader.biClrUsed = 0;
 	bmi->bmiHeader.biClrImportant = 0;
 	memcpy(bmi->bmiColors, g_AOSACAParams->USECOLORMAP?g_AOSACAParams->summercmap:g_AOSACAParams->greyscale, 256*sizeof(RGBQUAD));
-	if (hbm != NULL)
-		DeleteObject(hbm);
-	hbm = ::CreateDIBSection(NULL, bmi, DIB_RGB_COLORS, (void**)&pDIBSectionBits, NULL, 0);	
-	if (offscreenBitmap != NULL)
-	{
-		delete offscreenBitmap;
-		offscreenBitmap = NULL;
-	}
-	offscreenBitmap = new Bitmap(bmi, pDIBSectionBits);
 	if (g_AOSACAParams->g_last_click == LIVE)
 		SetEvent(g_AOSACAParams->g_ehCamLive);
 	//m_CMapBarsummer.ShowWindow(g_AOSACAParams->USECOLORMAP);
