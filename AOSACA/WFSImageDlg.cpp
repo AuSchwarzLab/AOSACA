@@ -158,6 +158,16 @@ CDPoint CWFSImageDlg::ToImagePixel(CPoint point) const
 	return pt;
 }
 
+// camera position under a point of the image display, in pixel indices (pixel i has its centre at i),
+// to 0.01 px: when zoomed, a click can place the pupil center between pixels
+CDPoint CWFSImageDlg::ToImagePosition(CPoint point) const
+{
+	CDPoint pt;
+	pt.x = floor((m_dViewX + (point.x + 0.5) / m_dZoom - 0.5) * 100. + 0.5) / 100.;
+	pt.y = floor((m_dViewY + (point.y + 0.5) / m_dZoom - 0.5) * 100. + 0.5) / 100.;
+	return pt;
+}
+
 // Click: zoom to the ROI under the cursor (or a mouse mode action like selecting the pupil center).
 // Drag while zoomed: move the image.
 void CWFSImageDlg::OnLButtonDown(UINT nFlags, CPoint point)
@@ -188,7 +198,7 @@ void CWFSImageDlg::OnLButtonUp(UINT nFlags, CPoint point)
 	if (m_pParent->ObtainMouseMode() == MOUSE_NORMAL)
 		ZoomToROI(ToImagePixel(point));
 	else
-		m_pParent->lBtnUp_ImageDlg(ToImagePixel(point));
+		m_pParent->lBtnUp_ImageDlg(ToImagePosition(point));
 }
 
 // right click: back to the full image
@@ -226,10 +236,7 @@ void CWFSImageDlg::OnMouseMove(UINT nFlags, CPoint point)
 		return;
 	}
 	if (InImage(point))
-	{
-		CDPoint pt = ToImagePixel(point);
-		m_pParent->mouseMove_ImageDlg(CPoint((int)pt.x, (int)pt.y));
-	}
+		m_pParent->mouseMove_ImageDlg(ToImagePosition(point));
 }
 
 // zoom (clamped to 1..WFS_ZOOM_MAX) and image coordinate of the top left corner (clamped to the image)

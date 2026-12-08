@@ -33,7 +33,7 @@ public:
 
 	// Mouse update functions/handlers	
 	void	lBtnUp_ImageDlg(CDPoint point);
-	void	mouseMove_ImageDlg(CPoint point);
+	void	mouseMove_ImageDlg(CDPoint point);
 	void	UpdateMouseMode(mouse_mode_enum modeval){m_eMouse_mode = modeval;}
 	mouse_mode_enum ObtainMouseMode(void){return m_eMouse_mode;}
 

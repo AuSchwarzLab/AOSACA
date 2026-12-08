@@ -79,6 +79,7 @@ private:
 	double		ToScreenX(double x) const { return (x - m_dViewX) * m_dZoom; }
 	double		ToScreenY(double y) const { return (y - m_dViewY) * m_dZoom; }
 	CDPoint		ToImagePixel(CPoint screen) const;
+	CDPoint		ToImagePosition(CPoint screen) const;
 	bool		InImage(CPoint screen) const;
 	CRect		ROIRect(double refx, double refy) const;
 	void		SetView(double zoom, double viewX, double viewY);

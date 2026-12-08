@@ -607,7 +607,7 @@ void CAOSACADlg::lBtnUp_ImageDlg(CDPoint point)
 			g_wfsimg->m_bDrawSearchBoxes = true;
 			PostMessage(WM_UPDATE_WINDOW, 0, UPDATE_WFSIMG_WINDOW);	
 
-			cstrAux.Format(_T("(%d, %d) selected as new center."), (int) pt.x, (int) pt.y);
+			cstrAux.Format(_T("(%.2f, %.2f) selected as new center."), g_AOSACAParams->PUPIL_CENTER.x, g_AOSACAParams->PUPIL_CENTER.y);
 
 			g_wfsimg->releaseCapture_ImageDlg(); //restore mouse input processing to normal
 			g_wfsimg->setCursor_ImageDlg(ARROW);
@@ -634,7 +634,7 @@ CWnd* CAOSACADlg::get_DisplayHandle(void)
 	return Ctrl;
 }
 
-void CAOSACADlg::mouseMove_ImageDlg(CPoint point)
+void CAOSACADlg::mouseMove_ImageDlg(CDPoint point)
 {
 	CDC *cdc;
 	CString cstrAux=_T("");
@@ -647,7 +647,7 @@ void CAOSACADlg::mouseMove_ImageDlg(CPoint point)
 	}
 	else if (m_eMouse_mode == MOUSE_SELECT_CENTER) 
 	{
-		cstrAux.Format(_T("Current Position: (%d, %d) "), (int) point.x, (int) point.y);
+		cstrAux.Format(_T("Current Position: (%.2f, %.2f) "), point.x, point.y);
 		cdc = hCentroidDisplayArea->GetDC();
 		cdc->TextOut(0, 0, cstrAux, cstrAux.GetLength());
 		hCentroidDisplayArea->ReleaseDC(cdc);
